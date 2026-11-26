@@ -1,55 +1,87 @@
-# History files
+# =====================================================================
+# .gitignore – IW2 tomovicen (NONMEM / PsN / Pirana / R / Quarto)
+# Lines starting with "#" are comments. Each other line is a pattern
+# of files or folders that Git will NOT track (= never uploaded).
+# =====================================================================
+
+# ---------------------------------------------------------------------
+# 1. R / RStudio
+# ---------------------------------------------------------------------
 .Rhistory
+.RData
+.Ruserdata
+.Rproj.user/
 .Rapp.history
 
-# Session Data files
-.RData
-.RDataTmp
-
-# User-specific files
-.Ruserdata
-
-# Example code in package build process
-*-Ex.R
-
-# Output files from R CMD build
-/*.tar.gz
-
-# Output files from R CMD check
-/*.Rcheck/
-
-# RStudio files
-.Rproj.user/
-
-# produced vignettes
-vignettes/*.html
-vignettes/*.pdf
-
-# OAuth2 token, see https://github.com/hadley/httr/releases/tag/v0.3
-.httr-oauth
-
-# knitr and R markdown default cache directories
+# ---------------------------------------------------------------------
+# 2. Quarto / R Markdown (temporary rendering files)
+# ---------------------------------------------------------------------
+.quarto/
 *_cache/
-/cache/
-
-# Temporary files created by R markdown
-*.utf8.md
+*_files/
 *.knit.md
+*.utf8.md
 
-# R Environment Variables
-.Renviron
-.env
+# ---------------------------------------------------------------------
+# 3. NONMEM temporary / compilation files
+#    (re-created at every run, useless for the others)
+# ---------------------------------------------------------------------
+FCON
+FDATA
+FREPORT
+FSIZES
+FSTREAM
+FSUBS*
+FMSG
+FILE*.TXT
+GFCOMPILE.BAT
+INTER
+LINK.LNK
+linkc*
+compile.lnk
+nonmem
+nonmem.exe
+nmprd4p.mod
+PRDERR
+OUTPUT
+background.set
+prsizes.f90
+trskip.set
+*.o
+*.f90
+*.obj
+temp_dir/
+worker*/
 
-# pkgdown site
-docs/
+# ---------------------------------------------------------------------
+# 4. PsN working folders (very large, many sub-files)
+#    -> copy only the useful outputs (plots, results.csv...) into
+#       the run folder or into results/ instead.
+# ---------------------------------------------------------------------
+modelfit_dir*/
+execute_dir*/
+vpc_dir*/
+scm_dir*/
+bootstrap_dir*/
+sse_dir*/
+cdd_dir*/
+npc_dir*/
+llp_dir*/
+simeval_dir*/
+psn.mod
+psn.lst
+psn-*.mod
 
-# translation temp files
-po/*~
+# ---------------------------------------------------------------------
+# 5. Pirana
+# ---------------------------------------------------------------------
+pirana_temp/
+pirana.dir
 
-# RStudio Connect folder
-rsconnect/
-
-# compiled code 
-src/*.o
-src/*.so
-src/*.dll
+# ---------------------------------------------------------------------
+# 6. Operating system / Office temporary files
+# ---------------------------------------------------------------------
+.DS_Store
+Thumbs.db
+desktop.ini
+~$*

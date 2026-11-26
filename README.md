@@ -1,2 +1,94 @@
-# iw2-tomovicen-poppk
-Integrative Work 2 – Tomovicen Phase 2 PopPK/PD and exposure–response analysis (NONMEM/PsN). UCLouvain–KU Leuven Advanced Master in Pharmacometrics, 2026–2027.
+# IW2 – Tomovicen Phase 2 PopPK / exposure–response (PMX001)
+
+Integrative Work 2 – UCLouvain / KU Leuven Advanced Master in Pharmacometrics, 2026–2027.
+
+Population PK analysis of tomovicen (oral prodrug) and its active metabolite in women with HR+ breast cancer (Phase 2, 1 mg PO once daily for ~100 days, 80 patients), followed by covariate analysis, model evaluation, exposure–response on tumour size and a Phase 3 dosing discussion.
+
+> **Private repository** – contains course data. Do not make it public and do not share the data outside the group.
+
+---
+
+## 👉 Just want the current model?
+
+Open the **[`latest/`](latest/)** folder. It always contains **only** the current reference model (`.mod`) and its results. You don't need to look anywhere else.
+
+The full history of all runs is in [`runs/`](runs/), and the run log below tells you what each run changed.
+
+---
+
+## Repository structure
+
+```
+iw2-tomovicen-poppk/
+├── README.md            <- this file (overview + run log)
+├── .gitignore           <- files Git ignores (NONMEM/PsN temporary files...)
+│
+├── latest/              <- current reference model ONLY (replaced at each new best run)
+│
+├── runs/                <- ALL runs, one folder per run
+│   ├── Run1/            <- Run1.mod + its results (.lst, .ext, tables, GOF plots)
+│   ├── Run2/
+│   └── ...
+│
+├── data/                <- NONMEM dataset + data dictionary
+├── scripts/             <- R / Quarto scripts, one subfolder per task
+│   ├── eda/
+│   ├── gof/
+│   ├── vpc/
+│   ├── scm/
+│   ├── bootstrap/
+│   └── exposure_response/
+├── results/             <- final figures/tables for the report (VPC, SCM, bootstrap, E–R)
+├── reference/IW1/       <- Phase 1 (IW1) final estimates, for comparison
+└── report/              <- report drafts
+```
+
+### What goes in a run folder (`runs/RunX/`)
+
+| File | Content |
+|---|---|
+| `RunX.mod` | NONMEM control stream (with the PsN/Pirana header `;; 1. Based on:` / `;; 2. Description:`) |
+| `RunX.lst` | NONMEM output (estimates, OFV, messages) |
+| `RunX.ext` | Parameter estimates per iteration (final line = final estimates) |
+| `RunX.cov`, `RunX.cor` | Covariance / correlation matrices (if `$COV` ran) |
+| `sdtabX`, `patabX`, `cotabX`... | Output tables (table number = run number) |
+| `gof/` | GOF plots (PDF/PNG) |
+
+The big PsN working folders (`modelfit_dir`, `vpc_dir`, `scm_dir`, `bootstrap_dir`...) are **not** uploaded (see `.gitignore`). Copy only the useful outputs (plots, `results.csv`) into the run folder or into `results/`.
+
+---
+
+## Workflow
+
+**Vincent (models):** for each new run
+1. Create `runs/RunX/` and put the `.mod` + results inside.
+2. Add one line to the run log below.
+3. If the run becomes the new reference model: empty `latest/`, copy the content of `runs/RunX/` into it, and update the "Current model" line.
+4. Commit with a short message, e.g. `Run3: add metabolite compartment (dOFV -245)`.
+
+**Everyone:**
+- Always **Pull** before starting to work (RStudio → Git tab → Pull), and **Push** when done.
+- Work mainly in your own folders to avoid conflicts: models in `runs/` + `latest/`, analysis scripts in `scripts/<task>/`, final outputs in `results/`.
+- Scripts read the model outputs from `latest/` (or from a specific `runs/RunX/`) with relative paths.
+
+---
+
+## Team
+
+| Member | Tasks |
+|---|---|
+| Vincent | Base and final models (NONMEM/PsN/Pirana), launches all runs |
+| Member 2 | EDA, then VPC / pcVPC |
+| Member 3 | SCM preparation, final SCM, then exposure–response |
+| Member 4 | Bootstrap, GOF scripts, comparison with Phase 1 parameters |
+| All | Phase 3 dosing discussion and report |
+
+---
+
+## Run log
+
+**Current model (`latest/`):** _to be filled_
+
+| Run | Based on | Description (one change per run) | OFV | ΔOFV | Notes / decision |
+|---|---|---|---|---|---|
+| Run1 | – | _to be filled_ | | | |
