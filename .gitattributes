@@ -1,0 +1,8 @@
+# =====================================================================
+# .gitattributes – tells GitHub how to treat some file types
+# =====================================================================
+
+# NONMEM control streams (.mod) are not AMPL (GitHub's default guess
+# for this extension). Treat them as plain text: no wrong "AMPL" label
+# in the language bar and no wrong syntax colouring on GitHub.
+*.mod linguist-language=Text
