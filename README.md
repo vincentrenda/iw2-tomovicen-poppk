@@ -104,3 +104,15 @@ The big PsN working folders (`modelfit_dir`, `vpc_dir`, `scm_dir`, `bootstrap_di
 | Run | Based on | Description (one change per run) | OFV | ΔOFV | Notes / decision |
 |---|---|---|---|---|---|
 | run01 | – | Parent only, 1-cmt + depot (ADVAN13), first-order absorption, IIV on CL and V, proportional error, BLQ excluded (M1) | 1379.645 | – | Minimization successful, covariance step successful. CL/F 3.34 L/h, V/F 15.1 L, KA 0.184 h⁻¹; ω²(CL) 0.517, ω²(V) 0.293; σ²(prop) 0.0111. Starting point for metabolite + urine |
+
+---
+
+## Use of AI tools
+
+Claude (Anthropic) was used as an assistant in this project:
+
+- **Repository set-up:** folder structure, README, `.gitignore` and `.gitattributes`.
+- **NONMEM models:** the control streams are written by the team, then reviewed and corrected with the help of Claude (syntax, coding of the model, initial estimates).
+- **R scripts:** help with writing, commenting and debugging code.
+
+All modelling choices, model runs (NONMEM/PsN/Pirana) and the interpretation of the results are made and checked by the team. Commits made with Claude's help are marked `Co-Authored-By: Claude` in the commit history.
