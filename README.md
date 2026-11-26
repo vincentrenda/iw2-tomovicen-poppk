@@ -54,6 +54,16 @@ iw2-tomovicen-poppk/
 | `sdtabX`, `patabX`, `cotabX`... | Output tables (table number = run number) |
 | `gof/` | GOF plots (PDF/PNG) |
 
+> **Note on `$DATA`:** the `.mod` files point to `IW2_NONMEM.csv` in the folder where NONMEM is run. To re-run a model from this repository, copy `data/IW2_NONMEM.csv` next to the `.mod` file (or change the path to `../../data/IW2_NONMEM.csv`).
+
+### Data (`data/`)
+
+| File | Content |
+|---|---|
+| `IW2_Dataset_clean.csv` | Cleaned original dataset (input of the preparation script) |
+| `IW2_NONMEM.csv` | NONMEM-ready dataset, created by `scripts/data_preparation/prepare_nonmem_dataset.R` |
+| `IW2_NONMEM_data_dictionary.pdf` | Description of every column and code (CMT, FLAG, EVID, ETHN...) |
+
 The big PsN working folders (`modelfit_dir`, `vpc_dir`, `scm_dir`, `bootstrap_dir`...) are **not** uploaded (see `.gitignore`). Copy only the useful outputs (plots, `results.csv`) into the run folder or into `results/`.
 
 ---
@@ -87,8 +97,8 @@ The big PsN working folders (`modelfit_dir`, `vpc_dir`, `scm_dir`, `bootstrap_di
 
 ## Run log
 
-**Current model (`latest/`):** _to be filled_
+**Current model (`latest/`):** Run1
 
 | Run | Based on | Description (one change per run) | OFV | ΔOFV | Notes / decision |
 |---|---|---|---|---|---|
-| Run1 | – | _to be filled_ | | | |
+| Run1 | – | Parent only, 1-cmt + depot (ADVAN13), first-order absorption, IIV on CL and V, proportional error, BLQ excluded (M1) | 1379.645 | – | Minimization successful, covariance step successful. CL/F 3.34 L/h, V/F 15.1 L, KA 0.184 h⁻¹; ω²(CL) 0.517, ω²(V) 0.293; σ²(prop) 0.0111. Starting point for metabolite + urine |
