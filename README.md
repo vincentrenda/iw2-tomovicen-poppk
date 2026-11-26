@@ -61,6 +61,7 @@ iw2-tomovicen-poppk/
 
 | File | Content |
 |---|---|
+| `IW2_Dataset_001_2627.txt` | Original dataset as provided for the course |
 | `IW2_Dataset_clean.csv` | Cleaned original dataset (input of the preparation script) |
 | `IW2_NONMEM.csv` | NONMEM-ready dataset, created by `scripts/data_preparation/prepare_nonmem_dataset.R` |
 | `IW2_NONMEM_data_dictionary.pdf` | Description of every column and code (CMT, FLAG, EVID, ETHN...) |

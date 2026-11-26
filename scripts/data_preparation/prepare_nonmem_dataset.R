@@ -67,7 +67,7 @@ nm <- bind_rows(obs, reset_off, reset_on, dose2400, dose0) |>
                     FLAG == 2 & DV < 5 ~ 1, # if metabolite and dv < 5, then BLQ = 1
                     TRUE ~ 0),
     LOQ = case_when(FLAG == 1 ~ 1,  #if parent LOQ = 1
-                    FLAG == 2 ~ 5, # if metabolite LOQ = 5
+                    FLAG == 2 ~ 5, # if metabolite LOQ = 5 
                     TRUE ~ 0),
     # NONMEM ne lit pas le texte : ethnicity recodée en chiffres
     ETHN = case_when(ethnicity == "White" ~ 1,
