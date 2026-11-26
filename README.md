@@ -26,8 +26,8 @@ iw2-tomovicen-poppk/
 ├── latest/              <- current reference model ONLY (replaced at each new best run)
 │
 ├── runs/                <- ALL runs, one folder per run
-│   ├── Run1/            <- Run1.mod + its results (.lst, .ext, tables, GOF plots)
-│   ├── Run2/
+│   ├── run01/           <- run01.mod + its results (.lst, .ext, tables, GOF plots)
+│   ├── run02/
 │   └── ...
 │
 ├── data/                <- NONMEM dataset + data dictionary
@@ -43,15 +43,16 @@ iw2-tomovicen-poppk/
 └── report/              <- report drafts
 ```
 
-### What goes in a run folder (`runs/RunX/`)
+### What goes in a run folder (`runs/runXX/`)
 
 | File | Content |
 |---|---|
-| `RunX.mod` | NONMEM control stream (with the PsN/Pirana header `;; 1. Based on:` / `;; 2. Description:`) |
-| `RunX.lst` | NONMEM output (estimates, OFV, messages) |
-| `RunX.ext` | Parameter estimates per iteration (final line = final estimates) |
-| `RunX.cov`, `RunX.cor` | Covariance / correlation matrices (if `$COV` ran) |
-| `sdtabX`, `patabX`, `cotabX`... | Output tables (table number = run number) |
+| `runXX.mod` | NONMEM control stream (with the PsN/Pirana header `;; 1. Based on:` / `;; 2. Description:`) |
+| `runXX.lst` | NONMEM output (estimates, OFV, messages) |
+| `runXX.ext` | Parameter estimates per iteration (final line = final estimates) |
+| `runXX.cov`, `runXX.cor`, `runXX.coi` | Covariance, correlation and inverse covariance matrices (if `$COV` ran) |
+| `runXX.phi` | Individual ETA estimates and individual OFV |
+| `sdtabXX`, `patabXX`, `cotabXX`, `catabXX` | Output tables (table number = run number) |
 | `gof/` | GOF plots (PDF/PNG) |
 
 > **Note on `$DATA`:** the `.mod` files point to `IW2_NONMEM.csv` in the folder where NONMEM is run. To re-run a model from this repository, copy `data/IW2_NONMEM.csv` next to the `.mod` file (or change the path to `../../data/IW2_NONMEM.csv`).
@@ -71,15 +72,15 @@ The big PsN working folders (`modelfit_dir`, `vpc_dir`, `scm_dir`, `bootstrap_di
 ## Workflow
 
 **Vincent (models):** for each new run
-1. Create `runs/RunX/` and put the `.mod` + results inside.
+1. Create `runs/runXX/` and put the `.mod` + results inside.
 2. Add one line to the run log below.
-3. If the run becomes the new reference model: empty `latest/`, copy the content of `runs/RunX/` into it, and update the "Current model" line.
-4. Commit with a short message, e.g. `Run3: add metabolite compartment (dOFV -245)`.
+3. If the run becomes the new reference model: empty `latest/`, copy the content of `runs/runXX/` into it, and update the "Current model" line.
+4. Commit with a short message, e.g. `run03: add metabolite compartment (dOFV -245)`.
 
 **Everyone:**
 - Always **Pull** before starting to work (RStudio → Git tab → Pull), and **Push** when done.
 - Work mainly in your own folders to avoid conflicts: models in `runs/` + `latest/`, analysis scripts in `scripts/<task>/`, final outputs in `results/`.
-- Scripts read the model outputs from `latest/` (or from a specific `runs/RunX/`) with relative paths.
+- Scripts read the model outputs from `latest/` (or from a specific `runs/runXX/`) with relative paths.
 
 ---
 
@@ -97,8 +98,8 @@ The big PsN working folders (`modelfit_dir`, `vpc_dir`, `scm_dir`, `bootstrap_di
 
 ## Run log
 
-**Current model (`latest/`):** Run1
+**Current model (`latest/`):** run01
 
 | Run | Based on | Description (one change per run) | OFV | ΔOFV | Notes / decision |
 |---|---|---|---|---|---|
-| Run1 | – | Parent only, 1-cmt + depot (ADVAN13), first-order absorption, IIV on CL and V, proportional error, BLQ excluded (M1) | 1379.645 | – | Minimization successful, covariance step successful. CL/F 3.34 L/h, V/F 15.1 L, KA 0.184 h⁻¹; ω²(CL) 0.517, ω²(V) 0.293; σ²(prop) 0.0111. Starting point for metabolite + urine |
+| run01 | – | Parent only, 1-cmt + depot (ADVAN13), first-order absorption, IIV on CL and V, proportional error, BLQ excluded (M1) | 1379.645 | – | Minimization successful, covariance step successful. CL/F 3.34 L/h, V/F 15.1 L, KA 0.184 h⁻¹; ω²(CL) 0.517, ω²(V) 0.293; σ²(prop) 0.0111. Starting point for metabolite + urine |
