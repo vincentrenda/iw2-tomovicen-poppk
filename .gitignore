@@ -86,3 +86,10 @@ Thumbs.db
 desktop.ini
 ~$*
 /runs/pirana_reports
+
+
+# ---------------------------------------------------------------------
+# 7. Files saved automatically by the Claude desktop app
+#    (copies of files sent in the chat, not part of the project)
+# ---------------------------------------------------------------------
+Claude outputs/
