@@ -1,3 +1,5 @@
+;; 1. Based on: -
+;; 2. Description: Parent only, 1-cmt, first-order absorption, prop error, BLQ excluded (M1)
 $PROBLEM Run 1 - Tomovicen parent only, 1-cmt, first-order absorption, prop error, BLQ excluded (M1)
 
 ; Columns read by position (names can differ from the CSV header)
@@ -6,7 +8,8 @@ $INPUT ID TIME AMT ADDL II EVID MDV CMT DV FLAG BLQ LOQ BW AGE ALB CREAT EGFR CY
 ; IGNORE=@        : skip the header line
 ; FLAG.GT.1       : drop metabolite (2), urine (3), tumour (4) and urine-reset (5) records
 ; BLQ.EQ.1        : drop parent values < LOQ (M1 method)
-$DATA IW2_NONMEM.csv IGNORE=@ IGNORE=(FLAG.GT.1,BLQ.EQ.1)
+; Data file is in the data/ folder, one level above runs/
+$DATA ../data/IW2_NONMEM.csv IGNORE=@ IGNORE=(FLAG.GT.1,BLQ.EQ.1)
 
 $SUBROUTINES ADVAN13 TOL=6
 
@@ -55,12 +58,13 @@ $ESTIMATION METHOD=1 INTERACTION MAXEVAL=9999 SIGDIGITS=3 PRINT=5 NOABORT
 $COVARIANCE PRINT=E
 
 ; Standard tables (readable by Pirana / xpose)
-$TABLE ID TIME DV MDV EVID CMT FLAG PRED IPRED CWRES IWRES NPDE
+; DV, PRED, RES and WRES are appended automatically by NONMEM at the end of sdtab
+$TABLE ID TIME MDV EVID CMT FLAG IPRED CWRES IWRES NPDE
        ONEHEADER NOPRINT FILE=sdtab01
 $TABLE ID CL V KA ETA1 ETA2
-       ONEHEADER NOPRINT FIRSTONLY FILE=patab01
+       ONEHEADER NOPRINT FIRSTONLY NOAPPEND FILE=patab01
 $TABLE ID BW AGE ALB CREAT EGFR
-       ONEHEADER NOPRINT FIRSTONLY FILE=cotab01
+       ONEHEADER NOPRINT FIRSTONLY NOAPPEND FILE=cotab01
 $TABLE ID CYP ETHN
-       ONEHEADER NOPRINT FIRSTONLY FILE=catab01
+       ONEHEADER NOPRINT FIRSTONLY NOAPPEND FILE=catab01
 

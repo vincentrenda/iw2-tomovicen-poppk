@@ -58,7 +58,7 @@ All runs are in the same folder, as Pirana expects: the files of one run are rec
 | `runXX_*.pdf` / `.png` | GOF plots of the run |
 | `raw_results_runXX.csv` | PsN summary of the run (OFV, estimates, SE, shrinkage) |
 
-> **Note on `$DATA`:** from run02 on, the `.mod` files use `$DATA ../data/IW2_NONMEM.csv`, so they run directly from `runs/` (or `latest/`). run01 was run before this change and still points to `IW2_NONMEM.csv` in its own folder.
+> **Note on `$DATA`:** the `.mod` files use `$DATA ../data/IW2_NONMEM.csv`, so they run directly from `runs/` (or `latest/`).
 
 ### Data (`data/`)
 
