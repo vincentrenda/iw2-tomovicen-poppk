@@ -1,5 +1,3 @@
-;; 1. Based on: -
-;; 2. Description: Parent only, 1-cmt, first-order absorption, prop error, BLQ excluded (M1)
 $PROBLEM Run 1 - Tomovicen parent only, 1-cmt, first-order absorption, prop error, BLQ excluded (M1)
 
 ; Columns read by position (names can differ from the CSV header)

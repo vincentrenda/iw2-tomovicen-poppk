@@ -1,5 +1,7 @@
-20-11-26 
-14:59
+27-11-26 
+04:50
+;; 1. Based on: -
+;; 2. Description: Parent only, 1-cmt, first-order absorption, prop error, BLQ excluded (M1)
 $PROBLEM    Run 1 - Tomovicen parent only,1-cmt,first-order
 ;           absorption,prop error,BLQ excluded (M1)
 ; Columns read by position (names can differ from the CSV header)
@@ -10,13 +12,9 @@ $INPUT      ID TIME AMT ADDL II EVID MDV CMT DV FLAG BLQ LOQ BW AGE
 ; FLAG.GT.1       : drop metabolite (2), urine (3), tumour (4) and urine-reset (5) records
 
 ; BLQ.EQ.1        : drop parent values < LOQ (M1 method)
+
+; Data file is in the data/ folder, one level above runs/
 $DATA      IW2_NONMEM.csv IGNORE=@ IGNORE=(FLAG.GT.1,BLQ.EQ.1)
-
-; ADVAN2 = 1 compartment + depot (first-order absorption)
-
-; TRANS2 = parameterised with CL, V, KA
-
-; CMT 1 = depot (doses), CMT 2 = central (parent observations)
 $SUBROUTINE ADVAN13 TOL=6
 ; Compartment numbers must match CMT in the dataset (1 = depot, 2 = parent)
 $MODEL      COMP=(DEPOT,DEFDOSE) ; 1 gut
@@ -55,13 +53,16 @@ $ESTIMATION METHOD=1 INTERACTION MAXEVAL=9999 SIGDIGITS=3 PRINT=5
             NOABORT
 $COVARIANCE PRINT=E
 ; Standard tables (readable by Pirana / xpose)
-$TABLE      ID TIME DV MDV EVID CMT FLAG PRED IPRED CWRES IWRES NPDE
-            ONEHEADER NOPRINT FILE=sdtab1
-$TABLE      ID CL V KA ETA1 ETA2 ONEHEADER NOPRINT FIRSTONLY
-            FILE=patab1
+
+; DV, PRED, RES and WRES are appended automatically by NONMEM at the end of sdtab
+$TABLE      ID TIME MDV EVID CMT FLAG IPRED CWRES IWRES NPDE ONEHEADER
+            NOPRINT FILE=sdtab01
+$TABLE      ID CL V KA ETA1 ETA2 ONEHEADER NOPRINT FIRSTONLY NOAPPEND
+            FILE=patab01
 $TABLE      ID BW AGE ALB CREAT EGFR ONEHEADER NOPRINT FIRSTONLY
-            FILE=cotab1
-$TABLE      ID CYP ETHN ONEHEADER NOPRINT FIRSTONLY FILE=catab1
+            NOAPPEND FILE=cotab01
+$TABLE      ID CYP ETHN ONEHEADER NOPRINT FIRSTONLY NOAPPEND
+            FILE=catab01
 
   
 NM-TRAN MESSAGES 
@@ -84,8 +85,8 @@ Note: Analytical 2nd Derivatives are constructed in FSUBS but are never used.
   
 License Registered to: Leuven Pharmacometrics Research Group Belgium
 Expiration Date:    30 SEP 2027
-Current Date:       20 NOV 2026
-Days until program expires : 315
+Current Date:       27 NOV 2026
+Days until program expires : 308
 1NONLINEAR MIXED EFFECTS MODEL PROGRAM (NONMEM) VERSION 7.6.0 (nm760)
  ORIGINALLY DEVELOPED BY STUART BEAL, LEWIS SHEINER, AND ALISON BOECKMANN
  CURRENT DEVELOPERS ARE ROBERT BAUER, ICON DEVELOPMENT SOLUTIONS,
@@ -169,10 +170,10 @@ Days until program expires : 315
  RFORMAT:
  FIXED_EFFECT_ETAS:
 0USER-CHOSEN ITEMS:
- ID TIME DV MDV EVID CMT FLAG IPRED CWRES IWRES NPDE
+ ID TIME MDV EVID CMT FLAG IPRED CWRES IWRES NPDE
 0-- TABLE   2 --
 0RECORDS ONLY:    FIRSTONLY
-04 COLUMNS APPENDED:    YES
+04 COLUMNS APPENDED:    NO
  PRINTED:                NO
  HEADER:                YES
  FILE TO BE FORWARDED:   NO
@@ -185,7 +186,7 @@ Days until program expires : 315
  ID CL V KA ETA1 ETA2
 0-- TABLE   3 --
 0RECORDS ONLY:    FIRSTONLY
-04 COLUMNS APPENDED:    YES
+04 COLUMNS APPENDED:    NO
  PRINTED:                NO
  HEADER:                YES
  FILE TO BE FORWARDED:   NO
@@ -198,7 +199,7 @@ Days until program expires : 315
  ID BW AGE ALB CREAT EGFR
 0-- TABLE   4 --
 0RECORDS ONLY:    FIRSTONLY
-04 COLUMNS APPENDED:    YES
+04 COLUMNS APPENDED:    NO
  PRINTED:                NO
  HEADER:                YES
  FILE TO BE FORWARDED:   NO
@@ -384,9 +385,9 @@ Days until program expires : 315
  TOTAL EFFECTIVE ETAS (NIND*NETA):                           160
   
  #TERE:
- Elapsed estimation  time in seconds:   806.85
- Elapsed covariance  time in seconds:   496.25
- Elapsed postprocess time in seconds:   108.68
+ Elapsed estimation  time in seconds:   216.45
+ Elapsed covariance  time in seconds:   114.56
+ Elapsed postprocess time in seconds:    24.85
 1
  
  
@@ -678,8 +679,8 @@ Days until program expires : 315
  
          7.55E-03  1.67E-01  6.05E-01  8.36E-01  1.67E+00  2.72E+00
  
- Elapsed finaloutput time in seconds:     0.29
- #CPUT: Total CPU Time in Seconds,     1336.969
+ Elapsed finaloutput time in seconds:     0.06
+ #CPUT: Total CPU Time in Seconds,      350.641
 Stop Time: 
-20-11-26 
-15:23
+27-11-26 
+04:56
