@@ -108,7 +108,7 @@ The big PsN working folders (`modelfit_dir`, `vpc_dir`, `scm_dir`, `bootstrap_di
 |---|---|---|---|---|---|
 | run01 | – | Parent only, 1-cmt + depot (ADVAN13), first-order absorption, IIV on CL and V, proportional error, BLQ excluded (M1) | 1379.645 | – | Minimization successful, covariance step successful. CL/F 3.34 L/h, V/F 15.1 L, KA 0.184 h⁻¹; ω²(CL) 0.517, ω²(V) 0.293; σ²(prop) 0.0111.|
 | run02 | run01 | run01 + all data method for BLQ (40 parent values < LOQ kept) | 1206.141 | n.a. (different data: 588 vs 548 obs) | Minimization successful (3.1 sig. digits), covariance step successful, condition number ≈ 59. CL/F 3.41 L/h, V/F 20.2 L, KA 0.251 h⁻¹; ω²(CL) 0.561, ω²(V) 0.280; σ²(prop) 0.0105. New reference dataset for run03–run04. Same fit quality as run01 (CWRES centred, SD 1.0, no funnel). Peaks slightly under-predicted (absorption?). PRED strongly over-predicts BLQ patients (mostly CYP2D6 AS 3): CYP2D6 effect expected. KA and k swapped compared with run01 (flip-flop to be investigated). |
-
+| run03 | run02 | run02 + additive error model (instead of proportional) | 1804.080 | +597.9 vs run02 (not nested, same number of parameters) | Minimization successful (3.9 sig. digits), covariance step successful, condition number ≈ 36. CL/F 3.39 L/h, V/F 10.2 L, KA 0.153 h⁻¹; ω²(CL) 0.580, ω²(V) 0.160; σ²(add) 2.85 (SD ≈ 1.7 µg/L for all concentrations); ε-shrinkage 12 %. \|IWRES\| increases with IPRED, low concentrations over-predicted (DV vs IPRED log), 6.5 % of CWRES outside ±2. KA and k swapped back compared with run02 (KA < k): flip-flop sensitivity. **Rejected**: run02 (proportional) remains the reference |
 ---
 
 ## Use of AI tools
