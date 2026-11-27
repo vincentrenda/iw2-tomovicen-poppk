@@ -102,7 +102,7 @@ The big PsN working folders (`modelfit_dir`, `vpc_dir`, `scm_dir`, `bootstrap_di
 
 ## Run log
 
-**Current model (`latest/`):** run01
+**Current model (`latest/`):** run02 (parent only, 1-cmt, all data for BLQ, proportional error model selected after run03–run04)
 
 | Run | Based on | Description (one change per run) | OFV | ΔOFV | Notes / decision |
 |---|---|---|---|---|---|
