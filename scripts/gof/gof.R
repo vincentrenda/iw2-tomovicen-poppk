@@ -16,16 +16,25 @@ pacman::p_load(dplyr, tidyr, ggplot2)
 # ---------------------------------------------------------------------
 # 0. Settings: the only line to change from one run to another
 # ---------------------------------------------------------------------
-run <- "02"
+run <- "01"  # only line to change: the rest of the script adapts to the chosen run
 
 runs_dir <- "runs"                                   # where NONMEM tables are
 out_dir  <- file.path("figures", paste0("run", run)) # where plots are saved
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+run_lab  <- paste0("run", run)
 
-theme_set(theme_bw(base_size = 12))
+# Readable default style for all plots
+theme_set(
+  theme_bw(base_size = 13) +
+    theme(legend.position = "bottom",          # legends under the plot
+          legend.box      = "vertical",        # one legend per line
+          plot.title      = element_text(face = "bold"),
+          plot.caption    = element_text(hjust = 0, colour = "grey30"),
+          strip.text      = element_text(face = "bold"))
+)
 
 # Small helper to save each plot with the same size
-save_plot <- function(plot, name, width = 8, height = 6) {
+save_plot <- function(plot, name, width = 9, height = 7) {
   ggsave(file.path(out_dir, paste0(name, ".png")), plot,
          width = width, height = height, dpi = 150)
 }
@@ -39,159 +48,279 @@ read_nm_table <- function(prefix) {
   read.table(file.path(runs_dir, paste0(prefix, run)), skip = 1, header = TRUE)
 }
 
-sd <- read_nm_table("sdtab")   # one line per record (doses + observations)
+sdtab <- read_nm_table("sdtab") # one line per record (doses + observations)
 pa <- read_nm_table("patab")   # one line per patient (parameters, ETAs)
 
 # ---------------------------------------------------------------------
 # 2. Prepare the observation data
 # ---------------------------------------------------------------------
-obs <- sd |>
+obs <- sdtab |>
   filter(MDV == 0) |>                       # observations only (no dose rows)
   mutate(TAD = TIME - 2400)                 # time after the 2400 h dose (0-24 h)
+
+blq_levels <- c("Observed (>= LOQ)", "Observed (< LOQ)")
 
 # BLQ colour: only if the BLQ column exists in sdtab (from run02 onwards)
 if ("BLQ" %in% names(obs)) {
   obs <- obs |>
-    mutate(BLQ = factor(BLQ, levels = c(0, 1),
-                        labels = c("Above LOQ", "Below LOQ")))
+    mutate(BLQ = factor(BLQ, levels = c(0, 1), labels = blq_levels))
 } else {
-  obs$BLQ <- factor("Above LOQ", levels = c("Above LOQ", "Below LOQ"))
+  obs$BLQ <- factor(blq_levels[1], levels = blq_levels)
 }
 
-blq_colours <- c("Above LOQ" = "steelblue", "Below LOQ" = "red")
-
-# Plot elements used several times
-pts      <- geom_point(aes(colour = BLQ), alpha = 0.6)
-trend    <- geom_smooth(method = "loess", formula = y ~ x, se = FALSE,
-                        colour = "black")           # trend on ALL points
-identity <- geom_abline(slope = 1, intercept = 0, linetype = "dashed")
-zero     <- geom_hline(yintercept = 0)
-two_sd   <- geom_hline(yintercept = c(-2, 2), linetype = "dashed",
-                       colour = "grey50")
-colours  <- scale_colour_manual(values = blq_colours, drop = FALSE)
-run_lab  <- paste0("run", run)
+# Short description of the data, shown under the title of several plots
+data_info <- paste0(length(unique(obs$ID)), " patients, ", nrow(obs),
+                    " observations (", sum(obs$BLQ == blq_levels[2]),
+                    " below LOQ)")
 
 # ---------------------------------------------------------------------
-# 3. DV vs PRED and DV vs IPRED (linear and log scales)
+# 3. Legends for points and lines
+#
+#    - Points: colour = BLQ status (one legend).
+#    - Lines : each line type gets a NAME. Writing a text inside aes()
+#      (for example aes(linetype = "LOESS trend")) creates an entry in
+#      the legend with that text. Its look (solid, dashed...) and its
+#      colour are defined once, in the two vectors below.
 # ---------------------------------------------------------------------
+point_colours <- c("Observed (>= LOQ)" = "#0072B2",   # blue
+                   "Observed (< LOQ)"  = "#D55E00")   # orange (colour-blind friendly)
+
+point_scale <- scale_colour_manual(name = NULL, values = point_colours,
+                                   drop = FALSE)
+
+line_style <- c("Identity line (y = x)"         = "dashed",
+                "LOESS trend (all points)"      = "solid",
+                "Zero"                          = "solid",
+                "-2 / +2"                       = "dashed",
+                "IPRED (individual prediction)" = "solid",
+                "PRED (population prediction)"  = "dashed",
+                "LOQ (1 ug/L)"                  = "dotted")
+
+line_colour <- c("Identity line (y = x)"         = "grey40",
+                 "LOESS trend (all points)"      = "black",
+                 "Zero"                          = "grey40",
+                 "-2 / +2"                       = "grey60",
+                 "IPRED (individual prediction)" = "#0072B2",
+                 "PRED (population prediction)"  = "grey40",
+                 "LOQ (1 ug/L)"                  = "#D55E00")
+
+# Legend of the lines used in one plot.
+# override.aes gives each legend key the same colour as its line.
+line_scale <- function(lines) {
+  scale_linetype_manual(
+    name   = NULL,
+    values = line_style[lines],
+    breaks = lines,
+    guide  = guide_legend(override.aes = list(colour = unname(line_colour[lines])))
+  )
+}
+
+# Plot elements used several times.
+# key_glyph = "path": every line appears as a short horizontal line
+# in the legend, whatever its type.
+pts <- geom_point(aes(colour = BLQ), alpha = 0.6, size = 1.8)
+
+trend <- geom_smooth(aes(linetype = "LOESS trend (all points)"),
+                     method = "loess", formula = y ~ x, se = FALSE,
+                     colour = "black", linewidth = 1, key_glyph = "path")
+
+identity <- geom_abline(data = data.frame(slope = 1, intercept = 0),
+                        aes(slope = slope, intercept = intercept,
+                            linetype = "Identity line (y = x)"),
+                        colour = "grey40", key_glyph = "path")
+
+zero <- geom_hline(data = data.frame(y = 0),
+                   aes(yintercept = y, linetype = "Zero"),
+                   colour = "grey40", key_glyph = "path")
+
+two_sd <- geom_hline(data = data.frame(y = c(-2, 2)),
+                     aes(yintercept = y, linetype = "-2 / +2"),
+                     colour = "grey60", key_glyph = "path")
+
+# ---------------------------------------------------------------------
+# 4. DV vs PRED and DV vs IPRED (linear and log scales)
+# ---------------------------------------------------------------------
+dv_lines   <- c("Identity line (y = x)", "LOESS trend (all points)")
+dv_caption <- paste("Points should be spread evenly around the identity line.",
+                    "A LOESS trend away from it shows a systematic bias.")
+
 p_dv_pred <- ggplot(obs, aes(x = PRED, y = DV)) +
-  pts + identity + trend + colours +
-  labs(x = "Population prediction (ug/L)", y = "Observed (ug/L)",
-       colour = NULL, title = paste(run_lab, "- DV vs PRED"))
+  pts + identity + trend + point_scale + line_scale(dv_lines) +
+  labs(x = "Population prediction, PRED (ug/L)", y = "Observed, DV (ug/L)",
+       title = paste(run_lab, "- Observed vs population prediction"),
+       subtitle = data_info, caption = dv_caption)
 
 p_dv_ipred <- ggplot(obs, aes(x = IPRED, y = DV)) +
-  pts + identity + trend + colours +
-  labs(x = "Individual prediction (ug/L)", y = "Observed (ug/L)",
-       colour = NULL, title = paste(run_lab, "- DV vs IPRED"))
+  pts + identity + trend + point_scale + line_scale(dv_lines) +
+  labs(x = "Individual prediction, IPRED (ug/L)", y = "Observed, DV (ug/L)",
+       title = paste(run_lab, "- Observed vs individual prediction"),
+       subtitle = data_info, caption = dv_caption)
 
 save_plot(p_dv_pred,  "01_DV_vs_PRED")
 save_plot(p_dv_ipred, "02_DV_vs_IPRED")
 
 # Log scale: same plots, log axes (all values must be > 0)
-save_plot(p_dv_pred  + scale_x_log10() + scale_y_log10() +
-            labs(title = paste(run_lab, "- DV vs PRED (log)")),
+save_plot(p_dv_pred + scale_x_log10() + scale_y_log10() +
+            labs(title = paste(run_lab, "- Observed vs population prediction (log scale)")),
           "03_DV_vs_PRED_log")
 save_plot(p_dv_ipred + scale_x_log10() + scale_y_log10() +
-            labs(title = paste(run_lab, "- DV vs IPRED (log)")),
+            labs(title = paste(run_lab, "- Observed vs individual prediction (log scale)")),
           "04_DV_vs_IPRED_log")
 
 # ---------------------------------------------------------------------
-# 4. Residual plots
+# 5. Residual plots
 # ---------------------------------------------------------------------
+# Summary of the CWRES, shown under the title:
+# expected mean ~0, SD ~1 and about 5 % of values outside -2/+2
+cwres_info <- sprintf("CWRES: mean = %.2f, SD = %.2f, %.1f %% outside -2/+2 (about 5 %% expected)",
+                      mean(obs$CWRES), sd(obs$CWRES),
+                      100 * mean(abs(obs$CWRES) > 2))
+
+res_lines   <- c("Zero", "-2 / +2", "LOESS trend (all points)")
+res_caption <- paste("Points should be spread evenly around zero, without trend",
+                     "or funnel shape, with about 95 % of them between -2 and +2.")
+
 p_cwres_pred <- ggplot(obs, aes(x = PRED, y = CWRES)) +
-  pts + zero + two_sd + trend + colours +
-  labs(x = "Population prediction (ug/L)", y = "CWRES",
-       colour = NULL, title = paste(run_lab, "- CWRES vs PRED"))
+  pts + zero + two_sd + trend + point_scale + line_scale(res_lines) +
+  labs(x = "Population prediction, PRED (ug/L)", y = "CWRES",
+       title = paste(run_lab, "- CWRES vs population prediction"),
+       subtitle = cwres_info, caption = res_caption)
 
 p_cwres_tad <- ggplot(obs, aes(x = TAD, y = CWRES)) +
-  pts + zero + two_sd + trend + colours +
+  pts + zero + two_sd + trend + point_scale + line_scale(res_lines) +
   scale_x_continuous(breaks = seq(0, 24, by = 4)) +
-  labs(x = "Time after dose (h)", y = "CWRES",
-       colour = NULL, title = paste(run_lab, "- CWRES vs TAD"))
+  labs(x = "Time after dose, TAD (h)", y = "CWRES",
+       title = paste(run_lab, "- CWRES vs time after dose"),
+       subtitle = cwres_info, caption = res_caption)
 
 p_iwres_ipred <- ggplot(obs, aes(x = IPRED, y = abs(IWRES))) +
-  pts + trend + colours +
-  labs(x = "Individual prediction (ug/L)", y = "|IWRES|",
-       colour = NULL, title = paste(run_lab, "- |IWRES| vs IPRED"))
+  pts + trend + point_scale + line_scale("LOESS trend (all points)") +
+  labs(x = "Individual prediction, IPRED (ug/L)", y = "|IWRES|",
+       title = paste(run_lab, "- Absolute individual residuals vs IPRED"),
+       subtitle = data_info,
+       caption = paste("A flat LOESS trend means the residual error model fits",
+                       "equally well at low and high concentrations."))
 
 save_plot(p_cwres_pred,  "05_CWRES_vs_PRED")
 save_plot(p_cwres_tad,   "06_CWRES_vs_TAD")
 save_plot(p_iwres_ipred, "07_absIWRES_vs_IPRED")
 
 # ---------------------------------------------------------------------
-# 5. Normality of CWRES: QQ-plot and histogram
+# 6. Normality of CWRES: QQ-plot and histogram
 # ---------------------------------------------------------------------
 p_qq <- ggplot(obs, aes(sample = CWRES)) +
-  stat_qq(alpha = 0.6) +
+  stat_qq(alpha = 0.6, colour = "#0072B2") +
   stat_qq_line(linetype = "dashed") +
-  labs(x = "Theoretical quantiles (normal)", y = "CWRES quantiles",
-       title = paste(run_lab, "- QQ-plot of CWRES"))
+  labs(x = "Theoretical quantiles (normal distribution)", y = "CWRES quantiles",
+       title = paste(run_lab, "- QQ-plot of CWRES"),
+       subtitle = cwres_info,
+       caption = "Points on the dashed line = normally distributed CWRES.")
 
 p_hist <- ggplot(obs, aes(x = CWRES)) +
-  geom_histogram(bins = 30, fill = "steelblue", colour = "white") +
+  geom_histogram(bins = 30, fill = "#0072B2", colour = "white") +
   geom_vline(xintercept = 0, linetype = "dashed") +
-  labs(x = "CWRES", y = "Count", title = paste(run_lab, "- CWRES distribution"))
+  labs(x = "CWRES", y = "Number of observations",
+       title = paste(run_lab, "- Distribution of CWRES"),
+       subtitle = cwres_info,
+       caption = "Expected: symmetric, bell-shaped, centred on 0.")
 
 save_plot(p_qq,   "08_CWRES_QQ")
 save_plot(p_hist, "09_CWRES_histogram")
 
 # ---------------------------------------------------------------------
-# 6. Individual profiles: DV (points), IPRED (solid), PRED (dashed) vs TAD
+# 7. Individual profiles: DV (points), IPRED and PRED (lines) vs TAD
 #    16 patients per page. Lines only join the sampling times
-#    (no simulation between samples), so they are approximate.
+#    (no prediction between samples), so they are approximate.
 # ---------------------------------------------------------------------
-ids      <- sort(unique(obs$ID))
-pages    <- split(ids, ceiling(seq_along(ids) / 16))   # groups of 16 IDs
-blq_ids  <- unique(obs$ID[obs$BLQ == "Below LOQ"])
+ind_lines   <- c("IPRED (individual prediction)", "PRED (population prediction)")
+ind_caption <- paste("Lines only join the sampling times (no prediction between samples).",
+                     "Panel title = patient ID.")
+
+ids     <- sort(unique(obs$ID))
+pages   <- split(ids, ceiling(seq_along(ids) / 16))   # groups of 16 IDs
+blq_ids <- unique(obs$ID[obs$BLQ == blq_levels[2]])
 
 for (k in seq_along(pages)) {
   d <- obs |> filter(ID %in% pages[[k]]) |> arrange(ID, TAD)
-  
+
   p_ind <- ggplot(d, aes(x = TAD)) +
-    geom_line(aes(y = IPRED), colour = "steelblue") +
-    geom_line(aes(y = PRED), colour = "grey40", linetype = "dashed") +
-    geom_point(aes(y = DV, colour = BLQ)) +
-    colours +
-    facet_wrap(~ID, ncol = 4, scales = "free_y") +
-    labs(x = "Time after dose (h)", y = "Concentration (ug/L)", colour = NULL,
-         title = paste0(run_lab, " - individual profiles (page ", k, ")"),
-         subtitle = "Points = observed, solid = IPRED, dashed = PRED")
-  
-  save_plot(p_ind, sprintf("10_individual_page%02d", k), width = 11, height = 9)
+    geom_line(aes(y = IPRED, linetype = "IPRED (individual prediction)"),
+              colour = "#0072B2", key_glyph = "path") +
+    geom_line(aes(y = PRED, linetype = "PRED (population prediction)"),
+              colour = "grey40", key_glyph = "path") +
+    geom_point(aes(y = DV, colour = BLQ), size = 2) +
+    point_scale + line_scale(ind_lines) +
+    scale_x_continuous(breaks = seq(0, 24, by = 6)) +
+    facet_wrap(~ID, ncol = 4, scales = "free_y", labeller = label_both) +
+    labs(x = "Time after dose, TAD (h)", y = "Concentration (ug/L)",
+         title = paste0(run_lab, " - Individual profiles (page ", k, "/", length(pages), ")"),
+         caption = ind_caption)
+
+  save_plot(p_ind, sprintf("10_individual_page%02d", k), width = 12, height = 11)
 }
 
-# Same plot for the patients who have BLQ values only
+# Same plot for the patients who have BLQ values only (log scale + LOQ line)
 if (length(blq_ids) > 0) {
   p_blq <- obs |>
     filter(ID %in% blq_ids) |>
     arrange(ID, TAD) |>
     ggplot(aes(x = TAD)) +
-    geom_line(aes(y = IPRED), colour = "steelblue") +
-    geom_line(aes(y = PRED), colour = "grey40", linetype = "dashed") +
-    geom_point(aes(y = DV, colour = BLQ)) +
-    geom_hline(yintercept = 1, linetype = "dotted", colour = "red") +  # LOQ parent
-    colours +
-    facet_wrap(~ID, ncol = 5) +
+    geom_line(aes(y = IPRED, linetype = "IPRED (individual prediction)"),
+              colour = "#0072B2", key_glyph = "path") +
+    geom_line(aes(y = PRED, linetype = "PRED (population prediction)"),
+              colour = "grey40", key_glyph = "path") +
+    geom_hline(data = data.frame(y = 1),
+               aes(yintercept = y, linetype = "LOQ (1 ug/L)"),
+               colour = "#D55E00", key_glyph = "path") +
+    geom_point(aes(y = DV, colour = BLQ), size = 2) +
+    point_scale + line_scale(c(ind_lines, "LOQ (1 ug/L)")) +
+    scale_x_continuous(breaks = seq(0, 24, by = 6)) +
     scale_y_log10() +
-    labs(x = "Time after dose (h)", y = "Concentration (ug/L, log)", colour = NULL,
-         title = paste(run_lab, "- patients with BLQ values"),
-         subtitle = "Dotted line = LOQ (1 ug/L)")
-  
-  save_plot(p_blq, "11_individual_BLQ_patients", width = 12, height = 9)
+    facet_wrap(~ID, ncol = 5, labeller = label_both) +
+    labs(x = "Time after dose, TAD (h)", y = "Concentration (ug/L, log scale)",
+         title = paste(run_lab, "- Patients with values below the LOQ"),
+         subtitle = paste(length(blq_ids), "patients"),
+         caption = ind_caption)
+
+  save_plot(p_blq, "11_individual_BLQ_patients", width = 13, height = 11)
 }
 
 # ---------------------------------------------------------------------
-# 7. ETA distributions (one histogram per ETA)
+# 8. ETA distributions (one histogram per ETA) + approximate shrinkage
+#    Shrinkage = 1 - SD(individual ETAs) / sqrt(OMEGA)
+#    OMEGA is read from the .ext file (final estimates line).
 # ---------------------------------------------------------------------
+eta_names <- grep("^ETA", names(pa), value = TRUE)
+eta_info  <- NULL
+
+ext_file <- file.path(runs_dir, paste0("run", run, ".ext"))
+if (file.exists(ext_file)) {
+  ext   <- read.table(ext_file, skip = 1, header = TRUE, check.names = FALSE)
+  final <- ext[ext$ITERATION == -1000000000, ]          # final estimates line
+
+  shrink <- sapply(eta_names, function(e) {
+    i     <- sub("ETA", "", e)                           # "ETA1" -> "1"
+    omega <- final[[paste0("OMEGA(", i, ",", i, ")")]]   # e.g. OMEGA(1,1)
+    100 * (1 - sd(pa[[e]]) / sqrt(omega))
+  })
+  eta_info <- paste0(eta_names, ": shrinkage ~", round(shrink), " %",
+                     collapse = "   ")
+}
+
 eta_long <- pa |>
-  select(ID, starts_with("ETA")) |>
+  select(ID, all_of(eta_names)) |>
   pivot_longer(-ID, names_to = "ETA", values_to = "value")
 
 p_eta <- ggplot(eta_long, aes(x = value)) +
-  geom_histogram(bins = 20, fill = "steelblue", colour = "white") +
+  geom_histogram(bins = 20, fill = "#0072B2", colour = "white") +
   geom_vline(xintercept = 0, linetype = "dashed") +
   facet_wrap(~ETA, scales = "free") +
-  labs(x = "ETA value", y = "Count", title = paste(run_lab, "- ETA distributions"))
+  labs(x = "Individual ETA estimate", y = "Number of patients",
+       title = paste(run_lab, "- Distribution of the individual ETAs"),
+       subtitle = eta_info,
+       caption = paste("Expected: centred on 0 and roughly symmetric.",
+                       "Shrinkage above 20-30 % makes ETA-based plots less reliable",
+                       "(compare with ETASHRINKSD in the .lst)."))
 
 save_plot(p_eta, "12_ETA_distributions")
 
