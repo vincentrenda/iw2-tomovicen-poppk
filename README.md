@@ -25,9 +25,9 @@ iw2-tomovicen-poppk/
 │
 ├── latest/              <- current reference model ONLY (replaced at each new best run)
 │
-├── runs/                <- ALL runs, one folder per run
-│   ├── run01/           <- run01.mod + its results (.lst, .ext, tables, GOF plots)
-│   ├── run02/
+├── runs/                <- ALL runs together in one folder (Pirana working folder)
+│   ├── run01.mod, run01.lst, run01.ext, ..., sdtab01, patab01, ...
+│   ├── run02.mod, run02.lst, run02.ext, ..., sdtab02, patab02, ...
 │   └── ...
 │
 ├── data/                <- NONMEM dataset + data dictionary
@@ -43,7 +43,9 @@ iw2-tomovicen-poppk/
 └── report/              <- report drafts
 ```
 
-### What goes in a run folder (`runs/runXX/`)
+### What is in `runs/` (for each run XX)
+
+All runs are in the same folder, as Pirana expects: the files of one run are recognised by the run number in their name.
 
 | File | Content |
 |---|---|
@@ -53,9 +55,10 @@ iw2-tomovicen-poppk/
 | `runXX.cov`, `runXX.cor`, `runXX.coi` | Covariance, correlation and inverse covariance matrices (if `$COV` ran) |
 | `runXX.phi` | Individual ETA estimates and individual OFV |
 | `sdtabXX`, `patabXX`, `cotabXX`, `catabXX` | Output tables (table number = run number) |
-| `gof/` | GOF plots (PDF/PNG) |
+| `runXX_*.pdf` / `.png` | GOF plots of the run |
+| `raw_results_runXX.csv` | PsN summary of the run (OFV, estimates, SE, shrinkage) |
 
-> **Note on `$DATA`:** the `.mod` files point to `IW2_NONMEM.csv` in the folder where NONMEM is run. To re-run a model from this repository, copy `data/IW2_NONMEM.csv` next to the `.mod` file (or change the path to `../../data/IW2_NONMEM.csv`).
+> **Note on `$DATA`:** from run02 on, the `.mod` files use `$DATA ../data/IW2_NONMEM.csv`, so they run directly from `runs/` (or `latest/`). run01 was run before this change and still points to `IW2_NONMEM.csv` in its own folder.
 
 ### Data (`data/`)
 
@@ -66,22 +69,22 @@ iw2-tomovicen-poppk/
 | `IW2_NONMEM.csv` | NONMEM-ready dataset, created by `scripts/data_preparation/prepare_nonmem_dataset.R` |
 | `IW2_NONMEM_data_dictionary.pdf` | Description of every column and code (CMT, FLAG, EVID, ETHN...) |
 
-The big PsN working folders (`modelfit_dir`, `vpc_dir`, `scm_dir`, `bootstrap_dir`...) are **not** uploaded (see `.gitignore`). Copy only the useful outputs (plots, `results.csv`) into the run folder or into `results/`.
+The big PsN working folders (`modelfit_dir`, `vpc_dir`, `scm_dir`, `bootstrap_dir`...) are **not** uploaded (see `.gitignore`). Copy only the useful outputs (plots, `results.csv`) into `runs/` (named with the run number) or into `results/`.
 
 ---
 
 ## Workflow
 
 **Vincent (models):** for each new run
-1. Create `runs/runXX/` and put the `.mod` + results inside.
+1. In Pirana, open `runs/`, *Duplicate* the previous model and run it there (all outputs stay in `runs/`).
 2. Add one line to the run log below.
-3. If the run becomes the new reference model: empty `latest/`, copy the content of `runs/runXX/` into it, and update the "Current model" line.
+3. If the run becomes the new reference model: empty `latest/`, copy all the `runXX` files (`.mod`, `.lst`, `.ext`, `.phi`, `.cov`, `.cor`, `.coi`, tables, plots) into it, and update the "Current model" line.
 4. Commit with a short message, e.g. `run03: add metabolite compartment (dOFV -245)`.
 
 **Everyone:**
 - Always **Pull** before starting to work (RStudio → Git tab → Pull), and **Push** when done.
 - Work mainly in your own folders to avoid conflicts: models in `runs/` + `latest/`, analysis scripts in `scripts/<task>/`, final outputs in `results/`.
-- Scripts read the model outputs from `latest/` (or from a specific `runs/runXX/`) with relative paths.
+- Scripts read the model outputs from `latest/` (or from `runs/` for a specific run) with relative paths.
 
 ---
 
