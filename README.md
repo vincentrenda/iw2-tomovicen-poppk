@@ -93,9 +93,9 @@ The big PsN working folders (`modelfit_dir`, `vpc_dir`, `scm_dir`, `bootstrap_di
 | Member | Tasks |
 |---|---|
 | Vincent | Base and final models (NONMEM/PsN/Pirana), launches all runs |
-| Member 2 | EDA, then VPC / pcVPC |
-| Member 3 | SCM preparation, final SCM, then exposure–response |
-| Member 4 | Bootstrap, GOF scripts, comparison with Phase 1 parameters |
+| Tom | EDA, then VPC / pcVPC |
+| Selma | SCM preparation, final SCM, then exposure–response |
+| Stan | Bootstrap, GOF scripts, comparison with Phase 1 parameters |
 | All | Phase 3 dosing discussion and report |
 
 ---
