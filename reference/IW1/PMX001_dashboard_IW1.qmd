@@ -1507,6 +1507,31 @@ The authors carried out the data management, analyses and interpretation in this
 
 # References {.unnumbered}
 
+```{r}
+#| label: export-individual-nca
+#| echo: true
+#| message: false
+#| warning: false
+#| output: false
+
+# ---- Export of the individual NCA parameters (for the IW2 comparison) ----
+# One row per participant: IV and oral NCA parameters + absolute bioavailability.
+# ke and t_half exist for both routes, so they are renamed to keep both.
+iw1_individual <- wide_iv |>
+  select(ID, CL, Vz, Vss, ke_iv = ke, t_half_iv = t_half) |>
+  full_join(
+    wide_oral |>
+      select(ID, CL_F, Vz_F, ka, ke_oral = ke, t_half_oral = t_half,
+             Cmax_oral = Cmax, tmax_oral = tmax, AUC_inf_oral = AUC_inf),
+    by = "ID") |>
+  left_join(f_per_subject |> select(ID, F), by = "ID")
+
+# Units: CL, CL_F in L/h; Vz, Vz_F, Vss in L; ka, ke in 1/h; t_half in h;
+#        Cmax in mg/L; AUC in mg.h/L (500 mg dose)
+write.csv(iw1_individual, "IW1_individual_NCA_parameters.csv", row.names = FALSE)
+```
+
+
 ::: {#refs}
 :::
 
