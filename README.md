@@ -107,10 +107,21 @@ The big PsN working folders (`modelfit_dir`, `vpc_dir`, `scm_dir`, `bootstrap_di
 | Run | Based on | Description (one change per run) | OFV | ΔOFV | Notes / decision |
 |---|---|---|---|---|---|
 | run01 | – | Parent only, 1-cmt + depot (ADVAN13), first-order absorption, IIV on CL and V, proportional error, BLQ excluded (M1) | 1379.645 | – | Minimization successful, covariance step successful. CL/F 3.34 L/h, V/F 15.1 L, KA 0.184 h⁻¹; ω²(CL) 0.517, ω²(V) 0.293; σ²(prop) 0.0111.|
-| run02 | run01 | run01 + all data method for BLQ (40 parent values < LOQ kept) | 1206.141 | n.a. (different data: 588 vs 548 obs) | Minimization successful (3.1 sig. digits), covariance step successful, condition number ≈ 59. CL/F 3.41 L/h, V/F 20.2 L, KA 0.251 h⁻¹; ω²(CL) 0.561, ω²(V) 0.280; σ²(prop) 0.0105. New reference dataset for run03–run04. Same fit quality as run01 (CWRES centred, SD 1.0, no funnel). Peaks slightly under-predicted (absorption?). PRED strongly over-predicts BLQ patients (mostly CYP2D6 AS 3): CYP2D6 effect expected. KA and k swapped compared with run01 (flip-flop to be investigated). |
+| run02 | run01 | run01 + all data method for BLQ (40 parent values < LOQ kept) | 1206.141 | n.a. (different data: 588 vs 548 obs) | Minimization successful (3.1 sig. digits), covariance step successful, condition number ≈ 59. CL/F 3.41 L/h, V/F 20.2 L, KA 0.251 h⁻¹; ω²(CL) 0.561, ω²(V) 0.280; σ²(prop) 0.0105. New reference dataset for run03–run04. Same fit quality as run01 (CWRES centred, SD 1.0, no funnel). Peaks slightly under-predicted (absorption?). PRED strongly over-predicts BLQ patients (mostly CYP2D6 AS 3): CYP2D6 effect expected. KA and k swapped compared with run01 KA and k swapped compared with run01 (flip-flop investigated: excluded, see run05 and Key modelling decisions). |
 | run03 | run02 | run02 + additive error model (instead of proportional) | 1804.080 | +597.9 vs run02 (not nested, same number of parameters) | Minimization successful (3.9 sig. digits), covariance step successful, condition number ≈ 36. CL/F 3.39 L/h, V/F 10.2 L, KA 0.153 h⁻¹; ω²(CL) 0.580, ω²(V) 0.160; σ²(add) 2.85 (SD ≈ 1.7 µg/L for all concentrations); ε-shrinkage 12 %. \|IWRES\| increases with IPRED, low concentrations over-predicted (DV vs IPRED log), 6.5 % of CWRES outside ±2. KA and k swapped back compared with run02 (KA < k): flip-flop sensitivity. **Rejected**: run02 (proportional) remains the reference |
 | run04 | run02 | run02 + combined error model (proportional + additive) | 1206.174 | +0.03 vs run02 (nested, +1 parameter) | Minimization terminated due to rounding errors; additive σ² near its boundary (4E-06, i.e. SD ≈ 0.002 µg/L); no covariance step. All other estimates identical to run02 (CL/F 3.41 L/h, V/F 20.2 L, KA 0.251 h⁻¹; ω²(CL) 0.561, ω²(V) 0.280; σ²(prop) 0.0105). The additive component collapses to 0: not supported by the data, the rounding errors come from this non-identifiable parameter. **Rejected**: proportional error model (run02) selected |
 | run05 | run02 | Flip-flop control run (not a candidate model): run02 with typical KA constrained below typical K (KA = K × θ, 0 < θ < 1) | 1215.604 | +9.5 vs run02 (same number of parameters) | Minimization successful (3.3 sig. digits); KA/K ratio at its upper bound (0.998, i.e. KA ≈ K); no covariance step. CL/F 4.07 L/h, V/F 17.5 L; ω²(CL) 0.595 (ETABAR significantly different from 0), ω²(V) 0.277; σ²(prop) 0.0109. No acceptable solution on the flip-flop side: the data favour KA > K (run02 solution). run02 remains the reference |
+
+---
+
+## Key modelling decisions
+
+| Topic | Decision | Justification |
+|---|---|---|
+| BLQ values (parent < 1 µg/L) | All data method (reported values kept) | Values reported in the dataset; 6.8 % BLQ, concentrated in CYP2D6 AS 3 patients (M1 would remove information from this subgroup). M3 planned as sensitivity analysis on the final model |
+| Residual error model | Proportional | Additive rejected (run03, ΔOFV +597.9); combined not supported (run04, additive σ → 0, ΔOFV +0.03) |
+| Flip-flop | Excluded (KA > K) | KA > K in run02; constrained KA < K rejected (run05, ΔOFV +9.5, ratio at its bound); IW1 Phase 1 IV/oral data show identical IV and oral half-lives (ratio 1.00, 95 % CI 0.90–1.10) |
+
 ---
 
 ## Use of AI tools
