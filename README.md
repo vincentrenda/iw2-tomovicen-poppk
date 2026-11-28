@@ -39,7 +39,7 @@ iw2-tomovicen-poppk/
 │   ├── bootstrap/
 │   └── exposure_response/
 ├── results/             <- final figures/tables for the report (VPC, SCM, bootstrap, E–R)
-├── reference/IW1/       <- Phase 1 (IW1) NCA results, for comparison
+├── reference/IW1/       <- Phase 1 (IW1) NCA results: html report, qmd source (data not included), individual parameters (csv)
 └── report/              <- report drafts
 ```
 
