@@ -1,9 +1,8 @@
-27-11-26 
-05:19
-;; 1. Based on: run01
-;; 2. Description: Run 02 - Run 01 + all data method for BLQ (OFV can't be compared with run01)
-$PROBLEM    Run 02 - Run 01 + all data method for BLQ (OFV can't be
-;           compared with run01)
+29-11-26 
+20:00
+;; 1. Based on: run09
+;; 2. Description: Run 10 - Run 09 + IIV on KA (same model as run08, but with ADVAN7)
+$PROBLEM    Run 10 - Run 09 + IIV on KA (run08 with ADVAN7)
 ; Columns read by position (names can differ from the CSV header)
 $INPUT      ID TIME AMT ADDL II EVID MDV CMT DV FLAG BLQ LOQ BW AGE
             ALB CREAT EGFR CYP ETHN
@@ -13,8 +12,14 @@ $INPUT      ID TIME AMT ADDL II EVID MDV CMT DV FLAG BLQ LOQ BW AGE
 
 ; BLQ parent values (< 1 ug/L) are kept: all data method (reported values available)
 $DATA      IW2_NONMEM.csv IGNORE=@ IGNORE=(FLAG.GT.1)
-$SUBROUTINE ADVAN13 TOL=6
+
+; ADVAN7 = general linear model with real eigenvalues (no $DES, no TOL needed):
+
+; the system is solved from the rate constants Kij (drug moves from compartment i to j)
+$SUBROUTINE ADVAN7
 ; Compartment numbers must match CMT in the dataset (1 = depot, 2 = parent)
+
+; The output compartment (number 0 in the Kij names) is added automatically by NONMEM
 $MODEL      COMP=(DEPOT,DEFDOSE) ; 1 gut
             COMP=(CENTRAL,DEFOBS) ; 2 parent
 $PK
@@ -24,13 +29,14 @@ $PK
 
   CL = TVCL * EXP(ETA(1))
   V  = TVV  * EXP(ETA(2))
-  KA = TVKA
+  KA = TVKA * EXP(ETA(3))   ; IIV on KA (new in this run)
 
-  K  = CL / V               ; elimination rate constant (1/h)
+  K12 = KA                  ; depot (1) -> central (2), absorption (1/h): inherits ETA(3) through KA
+  K20 = CL / V              ; central (2) -> output (0), elimination (1/h)
 
-$DES
-  DADT(1) = -KA*A(1)
-  DADT(2) =  KA*A(1) - K*A(2)
+; Same model as the ADVAN13 version (run08), written as ODEs:
+;   DADT(1) = -K12*A(1)
+;   DADT(2) =  K12*A(1) - K20*A(2)
 
 $ERROR
   IPRED = A(2) / V
@@ -40,25 +46,27 @@ $ERROR
   IWRES = IRES / W                   ; standardised (SD ~ 1)
   Y     = IPRED + IPRED * EPS(1)     ; proportional error
 
-$THETA  (0,3.34) ; 1 CL/F (L/h)
- (0,15.1) ; 2 V/F (L)
- (0,0.184) ; 3 KA (1/h)
-$OMEGA  0.517  ;     IIV CL
- 0.293  ;      IIV V
-; omega on ka to implement on a later model
-$SIGMA  0.0111  ; proportional error
+; Same initial estimates as run08 (final estimates of run02 + omega KA for a CV of 30 %),
+; so that run08 (ADVAN13) and run10 (ADVAN7) solve exactly the same problem
+$THETA  (0,3.41) ; 1 CL/F (L/h)
+ (0,20.2) ; 2 V/F (L)
+ (0,0.251) ; 3 KA (1/h)
+$OMEGA  0.561  ;     IIV CL
+ 0.28  ;      IIV V
+ 0.086  ; IIV KA (CV 30%)
+$SIGMA  0.0105  ; proportional error
 $ESTIMATION METHOD=1 INTERACTION MAXEVAL=9999 SIGDIGITS=3 PRINT=5
             NOABORT
 $COVARIANCE PRINT=E
 ; DV, PRED, RES and WRES are appended automatically by NONMEM at the end of sdtab
 $TABLE      ID TIME MDV EVID CMT FLAG IPRED CWRES IWRES NPDE BLQ
-            ONEHEADER NOPRINT FILE=sdtab02
-$TABLE      ID CL V KA ETA1 ETA2 ONEHEADER NOPRINT FIRSTONLY NOAPPEND
-            FILE=patab02
+            ONEHEADER NOPRINT FILE=sdtab10
+$TABLE      ID CL V KA ETA1 ETA2 ETA3 ONEHEADER NOPRINT FIRSTONLY
+            NOAPPEND FILE=patab10
 $TABLE      ID BW AGE ALB CREAT EGFR ONEHEADER NOPRINT FIRSTONLY
-            NOAPPEND FILE=cotab02
+            NOAPPEND FILE=cotab10
 $TABLE      ID CYP ETHN ONEHEADER NOPRINT FIRSTONLY NOAPPEND
-            FILE=catab02
+            FILE=catab10
 
   
 NM-TRAN MESSAGES 
@@ -81,8 +89,8 @@ Note: Analytical 2nd Derivatives are constructed in FSUBS but are never used.
   
 License Registered to: Leuven Pharmacometrics Research Group Belgium
 Expiration Date:    30 SEP 2027
-Current Date:       27 NOV 2026
-Days until program expires : 308
+Current Date:       29 NOV 2026
+Days until program expires : 306
 1NONLINEAR MIXED EFFECTS MODEL PROGRAM (NONMEM) VERSION 7.6.0 (nm760)
  ORIGINALLY DEVELOPED BY STUART BEAL, LEWIS SHEINER, AND ALISON BOECKMANN
  CURRENT DEVELOPERS ARE ROBERT BAUER, ICON DEVELOPMENT SOLUTIONS,
@@ -90,7 +98,7 @@ Days until program expires : 308
  PERFORMED BY NOUS INFOSYSTEMS.
 
  PROBLEM NO.:         1
- Run 02 - Run 01 + all data method for BLQ (OFV can't be
+ Run 10 - Run 09 + IIV on KA (run08 with ADVAN7)
 0DATA CHECKOUT RUN:              NO
  DATA SET LOCATED ON UNIT NO.:    2
  THIS UNIT TO BE REWOUND:        NO
@@ -113,20 +121,21 @@ Days until program expires : 308
  TOT. NO. OF INDIVIDUALS:       80
 0LENGTH OF THETA:   3
 0DEFAULT THETA BOUNDARY TEST OMITTED:    NO
-0OMEGA HAS SIMPLE DIAGONAL FORM WITH DIMENSION:   2
+0OMEGA HAS SIMPLE DIAGONAL FORM WITH DIMENSION:   3
 0DEFAULT OMEGA BOUNDARY TEST OMITTED:    NO
 0SIGMA HAS SIMPLE DIAGONAL FORM WITH DIMENSION:   1
 0DEFAULT SIGMA BOUNDARY TEST OMITTED:    NO
 0INITIAL ESTIMATE OF THETA:
  LOWER BOUND    INITIAL EST    UPPER BOUND
-  0.0000E+00     0.3340E+01     0.1000E+07
-  0.0000E+00     0.1510E+02     0.1000E+07
-  0.0000E+00     0.1840E+00     0.1000E+07
+  0.0000E+00     0.3410E+01     0.1000E+07
+  0.0000E+00     0.2020E+02     0.1000E+07
+  0.0000E+00     0.2510E+00     0.1000E+07
 0INITIAL ESTIMATE OF OMEGA:
- 0.5170E+00
- 0.0000E+00   0.2930E+00
+ 0.5610E+00
+ 0.0000E+00   0.2800E+00
+ 0.0000E+00   0.0000E+00   0.8600E-01
 0INITIAL ESTIMATE OF SIGMA:
- 0.1110E-01
+ 0.1050E-01
 0COVARIANCE STEP OMITTED:        NO
  EIGENVLS. PRINTED:             YES
  SPECIAL COMPUTATION:            NO
@@ -179,7 +188,7 @@ Days until program expires : 308
  RFORMAT:
  FIXED_EFFECT_ETAS:
 0USER-CHOSEN ITEMS:
- ID CL V KA ETA1 ETA2
+ ID CL V KA ETA1 ETA2 ETA3
 0-- TABLE   3 --
 0RECORDS ONLY:    FIRSTONLY
 04 COLUMNS APPENDED:    NO
@@ -208,18 +217,23 @@ Days until program expires : 308
  ID CYP ETHN
 1DOUBLE PRECISION PREDPP VERSION 7.6.0 (nm760)
 
- GENERAL NONLINEAR KINETICS MODEL WITH STIFF/NONSTIFF EQUATIONS (LSODA, ADVAN13)
+ GENERAL LINEAR KINETICS MODEL WITH REAL EIGENVALUES (ADVAN7)
 0MODEL SUBROUTINE USER-SUPPLIED - ID NO. 9999
 0MAXIMUM NO. OF BASIC PK PARAMETERS:   2
+0RATE CONSTANT PARAMETERS - ASSIGNMENT OF ROWS IN GG
+            TO COMPT.
+  FROM      1    2    3
+  COMPT.
+    1       *    1    -
+    2       -    *    2
+             * LINK FROM A COMPARTMENT TO ITSELF IS NOT POSSIBLE
+             - LINK BETWEEN THESE COMPARTMENTS IS NOT DEFINED FOR THIS MODEL
 0COMPARTMENT ATTRIBUTES
  COMPT. NO.   FUNCTION   INITIAL    ON/OFF      DOSE      DEFAULT    DEFAULT
                          STATUS     ALLOWED    ALLOWED    FOR DOSE   FOR OBS.
     1         DEPOT        ON         YES        YES        YES        NO
     2         CENTRAL      ON         YES        YES        NO         YES
     3         OUTPUT       OFF        YES        NO         NO         NO
- INITIAL (BASE) TOLERANCE SETTINGS:
- NRD (RELATIVE) VALUE(S) OF TOLERANCE:   6
- ANRD (ABSOLUTE) VALUE(S) OF TOLERANCE:  12
 1
  ADDITIONAL PK PARAMETERS - ASSIGNMENT OF ROWS IN GG
  COMPT. NO.                             INDICES
@@ -243,7 +257,9 @@ Days until program expires : 308
  PK SUBROUTINE NOT CALLED AT NONEVENT (ADDITIONAL OR LAGGED) DOSE TIMES.
 0ERROR SUBROUTINE CALLED WITH EVERY EVENT RECORD.
 0ERROR SUBROUTINE INDICATES THAT DERIVATIVES OF COMPARTMENT AMOUNTS ARE USED.
-0DES SUBROUTINE USES COMPACT STORAGE MODE.
+
+ #PARA: PARAFILE=C:\nm76g64\run\mpiwini8.pnm, PROTOCOL=MPI, NODES= 8
+
 1
 
 
@@ -292,15 +308,6 @@ Days until program expires : 308
  ADDITIONAL CONVERGENCE TEST (CTYPE=4)?:    NO
  EM OR BAYESIAN METHOD USED:                 NONE
 
- TOLERANCES FOR ESTIMATION/EVALUATION STEP:
- NRD (RELATIVE) VALUE(S) OF TOLERANCE:   6
- ANRD (ABSOLUTE) VALUE(S) OF TOLERANCE:  12
- TOLERANCES FOR COVARIANCE STEP:
- NRD (RELATIVE) VALUE(S) OF TOLERANCE:   6
- ANRD (ABSOLUTE) VALUE(S) OF TOLERANCE:  12
- TOLERANCES FOR TABLE/SCATTER STEP:
- NRD (RELATIVE) VALUE(S) OF TOLERANCE:   6
- ANRD (ABSOLUTE) VALUE(S) OF TOLERANCE:  12
 
  THE FOLLOWING LABELS ARE EQUIVALENT
  PRED=PREDI
@@ -313,71 +320,65 @@ Days until program expires : 308
  MONITORING OF SEARCH:
 
 
-0ITERATION NO.:    0    OBJECTIVE VALUE:   1323.72844482342        NO. OF FUNC. EVALS.:   6
+0ITERATION NO.:    0    OBJECTIVE VALUE:   1217.95915776343        NO. OF FUNC. EVALS.:   6
  CUMULATIVE NO. OF FUNC. EVALS.:        6
- NPARAMETR:  3.3400E+00  1.5100E+01  1.8400E-01  5.1700E-01  2.9300E-01  1.1100E-02
- PARAMETER:  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01
- GRADIENT:   2.5402E+00  2.0223E+01 -1.1071E+03 -2.2703E+01  2.4524E+01 -2.9365E+02
+ NPARAMETR:  3.4100E+00  2.0200E+01  2.5100E-01  5.6100E-01  2.8000E-01  8.6000E-02  1.0500E-02
+ PARAMETER:  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01
+ GRADIENT:   1.5881E+01  9.2845E+00 -3.0812E+00 -1.7938E+00  5.3830E+00  3.7995E+01  2.7741E+01
 
-0ITERATION NO.:    5    OBJECTIVE VALUE:   1225.78297161917        NO. OF FUNC. EVALS.:  36
- CUMULATIVE NO. OF FUNC. EVALS.:       42
- NPARAMETR:  3.1414E+00  2.5754E+01  2.4659E-01  5.9967E-01  3.6668E-01  9.6296E-03
- PARAMETER:  3.8711E-02  6.3390E-01  3.9278E-01  1.7417E-01  2.1216E-01  2.8949E-02
- GRADIENT:  -4.4141E+00  1.4241E+02 -1.0713E+02  7.2929E+00  9.2756E+00 -8.3848E+01
+0ITERATION NO.:    5    OBJECTIVE VALUE:   1201.30136730380        NO. OF FUNC. EVALS.:  38
+ CUMULATIVE NO. OF FUNC. EVALS.:       44
+ NPARAMETR:  3.3551E+00  1.9503E+01  2.3840E-01  5.5835E-01  2.5172E-01  2.6201E-02  1.0369E-02
+ PARAMETER:  8.3780E-02  6.4869E-02  4.8481E-02  9.7629E-02  4.6757E-02 -4.9427E-01  9.3727E-02
+ GRADIENT:   1.0602E+01  1.1601E+01 -1.7434E+01 -2.9552E+00 -5.2128E-02 -1.4282E+00  1.1534E+01
 
-0ITERATION NO.:   10    OBJECTIVE VALUE:   1207.19135939761        NO. OF FUNC. EVALS.:  38
- CUMULATIVE NO. OF FUNC. EVALS.:       80
- NPARAMETR:  3.2302E+00  1.9229E+01  2.4322E-01  5.6126E-01  2.7830E-01  1.0601E-02
- PARAMETER:  6.6579E-02  3.4172E-01  3.7904E-01  1.4107E-01  7.4258E-02  7.6987E-02
- GRADIENT:   1.0274E+00  1.8851E+00 -3.6792E+00 -9.7054E-01  8.7806E-01 -1.7073E+00
+0ITERATION NO.:   10    OBJECTIVE VALUE:   1200.90517399881        NO. OF FUNC. EVALS.:  72
+ CUMULATIVE NO. OF FUNC. EVALS.:      116
+ NPARAMETR:  3.4142E+00  1.9530E+01  2.4373E-01  5.6864E-01  2.5143E-01  2.8840E-02  1.0162E-02
+ PARAMETER:  1.0125E-01  6.6285E-02  7.0618E-02  1.0677E-01  4.6179E-02 -4.4629E-01  8.3644E-02
+ GRADIENT:  -2.3659E-01 -4.6191E-01  8.6649E-01  6.7859E-02  5.8843E-02 -3.6222E-01  4.5075E-01
 
-0ITERATION NO.:   15    OBJECTIVE VALUE:   1206.14154718008        NO. OF FUNC. EVALS.:  68
- CUMULATIVE NO. OF FUNC. EVALS.:      148
- NPARAMETR:  3.4061E+00  2.0230E+01  2.5084E-01  5.6162E-01  2.8004E-01  1.0518E-02
- PARAMETER:  1.1958E-01  3.9245E-01  4.0989E-01  1.4139E-01  7.7372E-02  7.3076E-02
- GRADIENT:   5.4946E-02  2.3238E-01 -3.1362E-01  5.2871E-02 -8.4142E-02  2.5766E-01
-
-0ITERATION NO.:   17    OBJECTIVE VALUE:   1206.14143482246        NO. OF FUNC. EVALS.:  21
- CUMULATIVE NO. OF FUNC. EVALS.:      169
- NPARAMETR:  3.4053E+00  2.0226E+01  2.5090E-01  5.6141E-01  2.8017E-01  1.0515E-02
- PARAMETER:  1.1935E-01  3.9227E-01  4.1012E-01  1.4120E-01  7.7614E-02  7.2926E-02
- GRADIENT:  -7.3445E-03  3.7987E-02 -3.5395E-03 -8.2807E-03 -2.7095E-02  7.2251E-02
+0ITERATION NO.:   13    OBJECTIVE VALUE:   1200.90338038240        NO. OF FUNC. EVALS.:  34
+ CUMULATIVE NO. OF FUNC. EVALS.:      150
+ NPARAMETR:  3.4173E+00  1.9542E+01  2.4368E-01  5.6850E-01  2.5129E-01  2.9273E-02  1.0155E-02
+ PARAMETER:  1.0215E-01  6.6865E-02  7.0383E-02  1.0664E-01  4.5900E-02 -4.3885E-01  8.3285E-02
+ GRADIENT:   3.0110E-03 -9.5851E-03  1.1454E-02  3.5865E-03  8.0632E-03  4.9208E-04 -6.0567E-03
 
  #TERM:
 0MINIMIZATION SUCCESSFUL
- NO. OF FUNCTION EVALUATIONS USED:      169
- NO. OF SIG. DIGITS IN FINAL EST.:  3.1
+ NO. OF FUNCTION EVALUATIONS USED:      150
+ NO. OF SIG. DIGITS IN FINAL EST.:  3.5
 
  ETABAR IS THE ARITHMETIC MEAN OF THE ETA-ESTIMATES,
  AND THE P-VALUE IS GIVEN FOR THE NULL HYPOTHESIS THAT THE TRUE MEAN IS 0.
 
- ETABAR:        -8.1700E-04 -3.0809E-03
- SE:             8.3625E-02  5.8201E-02
- N:                      80          80
+ ETABAR:        -1.9028E-03  6.3147E-03  1.2890E-02
+ SE:             8.3949E-02  5.2873E-02  9.1333E-03
+ N:                      80          80          80
 
- P VAL.:         9.9220E-01  9.5778E-01
+ P VAL.:         9.8192E-01  9.0493E-01  1.5815E-01
 
- ETASHRINKSD(%)  1.7427E-01  1.6499E+00
- ETASHRINKVR(%)  3.4823E-01  3.2726E+00
- EBVSHRINKSD(%)  2.5926E-01  1.8470E+00
- EBVSHRINKVR(%)  5.1784E-01  3.6600E+00
- RELATIVEINF(%)  9.9467E+01  9.6326E+01
- EPSSHRINKSD(%)  1.4074E+01
- EPSSHRINKVR(%)  2.6167E+01
+ ETASHRINKSD(%)  4.1495E-01  5.6510E+00  5.1663E+01
+ ETASHRINKVR(%)  8.2817E-01  1.0983E+01  7.6635E+01
+ EBVSHRINKSD(%)  2.7607E-01  4.8837E+00  5.3278E+01
+ EBVSHRINKVR(%)  5.5138E-01  9.5289E+00  7.8170E+01
+ RELATIVEINF(%)  9.9423E+01  7.3828E+01  1.7811E+01
+ EPSSHRINKSD(%)  1.5275E+01
+ EPSSHRINKVR(%)  2.8216E+01
 
   
  TOTAL DATA POINTS NORMALLY DISTRIBUTED (N):          588
  N*LOG(2PI) CONSTANT TO OBJECTIVE FUNCTION:    1080.6717150486950     
- OBJECTIVE FUNCTION VALUE WITHOUT CONSTANT:    1206.1414348224553     
- OBJECTIVE FUNCTION VALUE WITH CONSTANT:       2286.8131498711500     
+ OBJECTIVE FUNCTION VALUE WITHOUT CONSTANT:    1200.9033803824038     
+ OBJECTIVE FUNCTION VALUE WITH CONSTANT:       2281.5750954310988     
  REPORTED OBJECTIVE FUNCTION DOES NOT CONTAIN CONSTANT
   
- TOTAL EFFECTIVE ETAS (NIND*NETA):                           160
+ TOTAL EFFECTIVE ETAS (NIND*NETA):                           240
   
  #TERE:
- Elapsed estimation  time in seconds:   159.45
- Elapsed covariance  time in seconds:   108.52
- Elapsed postprocess time in seconds:    35.29
+ Elapsed estimation  time in seconds:    40.23
+ Elapsed covariance  time in seconds:    36.54
+ Elapsed postprocess time in seconds:     1.45
 1
  
  
@@ -411,7 +412,7 @@ Days until program expires : 308
 
 
 
- #OBJV:********************************************          1206.141       *********************************************
+ #OBJV:********************************************          1200.903       *********************************************
 1
  ************************************************************************************************************************
  ********************                                                                                ********************
@@ -427,20 +428,23 @@ Days until program expires : 308
 
          TH 1      TH 2      TH 3     
  
-         3.41E+00  2.02E+01  2.51E-01
+         3.42E+00  1.95E+01  2.44E-01
  
 
 
  OMEGA - COV MATRIX FOR RANDOM EFFECTS - ETAS  ********
 
 
-         ETA1      ETA2     
+         ETA1      ETA2      ETA3     
  
  ETA1
-+        5.61E-01
++        5.68E-01
  
  ETA2
-+        0.00E+00  2.80E-01
++        0.00E+00  2.51E-01
+ 
+ ETA3
++        0.00E+00  0.00E+00  2.93E-02
  
 
 
@@ -450,7 +454,7 @@ Days until program expires : 308
          EPS1     
  
  EPS1
-+        1.05E-02
++        1.02E-02
  
 1
 
@@ -458,13 +462,16 @@ Days until program expires : 308
  OMEGA - CORR MATRIX FOR RANDOM EFFECTS - ETAS  *******
 
 
-         ETA1      ETA2     
+         ETA1      ETA2      ETA3     
  
  ETA1
-+        7.49E-01
++        7.54E-01
  
  ETA2
-+        0.00E+00  5.29E-01
++        0.00E+00  5.01E-01
+ 
+ ETA3
++        0.00E+00  0.00E+00  1.71E-01
  
 
 
@@ -474,7 +481,7 @@ Days until program expires : 308
          EPS1     
  
  EPS1
-+        1.03E-01
++        1.01E-01
  
 1
  ************************************************************************************************************************
@@ -491,20 +498,23 @@ Days until program expires : 308
 
          TH 1      TH 2      TH 3     
  
-         3.27E-01  1.56E+00  1.59E-02
+         2.91E-01  1.34E+00  1.25E-02
  
 
 
  OMEGA - COV MATRIX FOR RANDOM EFFECTS - ETAS  ********
 
 
-         ETA1      ETA2     
+         ETA1      ETA2      ETA3     
  
  ETA1
-+        8.67E-02
++        8.78E-02
  
  ETA2
-+       .........  4.71E-02
++       .........  4.37E-02
+ 
+ ETA3
++       ......... .........  1.00E-02
  
 
 
@@ -514,7 +524,7 @@ Days until program expires : 308
          EPS1     
  
  EPS1
-+        7.23E-04
++        6.99E-04
  
 1
 
@@ -522,13 +532,16 @@ Days until program expires : 308
  OMEGA - CORR MATRIX FOR RANDOM EFFECTS - ETAS  *******
 
 
-         ETA1      ETA2     
+         ETA1      ETA2      ETA3     
  
  ETA1
-+        5.78E-02
++        5.82E-02
  
  ETA2
-+       .........  4.45E-02
++       .........  4.36E-02
+ 
+ ETA3
++       ......... .........  2.93E-02
  
 
 
@@ -538,7 +551,7 @@ Days until program expires : 308
          EPS1     
  
  EPS1
-+        3.52E-03
++        3.47E-03
  
 1
  ************************************************************************************************************************
@@ -549,28 +562,37 @@ Days until program expires : 308
  ************************************************************************************************************************
  
 
-            TH 1      TH 2      TH 3      OM11      OM12      OM22      SG11  
+            TH 1      TH 2      TH 3      OM11      OM12      OM13      OM22      OM23      OM33      SG11  
  
  TH 1
-+        1.07E-01
++        8.46E-02
  
  TH 2
-+        3.41E-01  2.42E+00
++        2.43E-01  1.80E+00
  
  TH 3
-+       -4.21E-04  1.50E-02  2.54E-04
++       -8.69E-04  8.60E-03  1.57E-04
  
  OM11
-+        1.76E-02  6.74E-02  7.89E-05  7.51E-03
++        1.59E-02  5.19E-02 -7.14E-05  7.72E-03
  
  OM12
 +       ......... ......... ......... ......... .........
  
+ OM13
++       ......... ......... ......... ......... ......... .........
+ 
  OM22
-+        7.24E-03  3.29E-02  1.64E-04  3.33E-03 .........  2.21E-03
++        6.30E-03  2.24E-02  3.12E-05  2.98E-03 ......... .........  1.91E-03
+ 
+ OM23
++       ......... ......... ......... ......... ......... ......... ......... .........
+ 
+ OM33
++        3.25E-05  1.05E-03  1.91E-05  1.55E-04 ......... ......... -9.29E-07 .........  1.00E-04
  
  SG11
-+        1.90E-05 -1.97E-04 -4.07E-06  2.25E-06 ......... -1.99E-06  5.22E-07
++        4.01E-05 -1.17E-04 -3.20E-06  2.79E-06 ......... ......... -2.05E-07 ......... -1.29E-06  4.89E-07
  
 1
  ************************************************************************************************************************
@@ -581,28 +603,37 @@ Days until program expires : 308
  ************************************************************************************************************************
  
 
-            TH 1      TH 2      TH 3      OM11      OM12      OM22      SG11  
+            TH 1      TH 2      TH 3      OM11      OM12      OM13      OM22      OM23      OM33      SG11  
  
  TH 1
-+        3.27E-01
++        2.91E-01
  
  TH 2
-+        6.72E-01  1.56E+00
++        6.24E-01  1.34E+00
  
  TH 3
-+       -8.08E-02  6.06E-01  1.59E-02
++       -2.38E-01  5.12E-01  1.25E-02
  
  OM11
-+        6.22E-01  5.00E-01  5.72E-02  8.67E-02
++        6.23E-01  4.41E-01 -6.48E-02  8.78E-02
  
  OM12
 +       ......... ......... ......... ......... .........
  
+ OM13
++       ......... ......... ......... ......... ......... .........
+ 
  OM22
-+        4.71E-01  4.49E-01  2.18E-01  8.17E-01 .........  4.71E-02
++        4.96E-01  3.82E-01  5.70E-02  7.75E-01 ......... .........  4.37E-02
+ 
+ OM23
++       ......... ......... ......... ......... ......... ......... ......... .........
+ 
+ OM33
++        1.11E-02  7.81E-02  1.52E-01  1.76E-01 ......... ......... -2.12E-03 .........  1.00E-02
  
  SG11
-+        8.03E-02 -1.75E-01 -3.53E-01  3.60E-02 ......... -5.86E-02  7.23E-04
++        1.97E-01 -1.25E-01 -3.65E-01  4.54E-02 ......... ......... -6.70E-03 ......... -1.84E-01  6.99E-04
  
 1
  ************************************************************************************************************************
@@ -613,28 +644,37 @@ Days until program expires : 308
  ************************************************************************************************************************
  
 
-            TH 1      TH 2      TH 3      OM11      OM12      OM22      SG11  
+            TH 1      TH 2      TH 3      OM11      OM12      OM13      OM22      OM23      OM33      SG11  
  
  TH 1
-+        6.18E+01
++        7.70E+01
  
  TH 2
-+       -1.36E+01  4.03E+00
++       -1.50E+01  4.04E+00
  
  TH 3
-+        9.48E+02 -2.71E+02  2.31E+04
++        1.23E+03 -3.09E+02  3.16E+04
  
  OM11
-+       -4.22E+00 -1.05E+01  8.73E+02  5.49E+02
++       -1.39E+01 -6.85E+00  7.03E+02  4.57E+02
  
  OM12
 +       ......... ......... ......... ......... .........
  
+ OM13
++       ......... ......... ......... ......... ......... .........
+ 
  OM22
-+       -6.34E+01  2.05E+01 -2.07E+03 -7.23E+02 .........  1.60E+03
++       -7.69E+01  1.80E+01 -2.04E+03 -5.97E+02 ......... .........  1.53E+03
+ 
+ OM23
++       ......... ......... ......... ......... ......... ......... ......... .........
+ 
+ OM33
++       -1.08E+02  3.61E+01 -4.06E+03 -7.76E+02 ......... .........  1.22E+03 .........  1.19E+04
  
  SG11
-+       -2.21E+02  2.93E+01  3.19E+04 -2.11E+03 .........  3.09E+03  2.20E+06
++       -2.13E+03  3.21E+02  1.67E+04 -8.08E+02 ......... .........  4.52E+03 .........  2.74E+04  2.49E+06
  
 1
  
@@ -665,12 +705,12 @@ Days until program expires : 308
  ************************************************************************************************************************
  
 
-             1         2         3         4         5         6
+             1         2         3         4         5         6         7
  
-         4.84E-02  1.54E-01  6.57E-01  7.61E-01  1.52E+00  2.86E+00
+         5.85E-02  1.79E-01  5.94E-01  7.79E-01  9.91E-01  1.70E+00  2.70E+00
  
- Elapsed finaloutput time in seconds:     0.13
- #CPUT: Total CPU Time in Seconds,      298.234
+ Elapsed finaloutput time in seconds:     0.12
+ #CPUT: Total CPU Time in Seconds,      265.672
 Stop Time: 
-27-11-26 
-05:24
+29-11-26 
+20:01
