@@ -39,7 +39,7 @@ iw2-tomovicen-poppk/
 │   ├── bootstrap/
 │   └── exposure_response/
 ├── results/             <- final figures/tables for the report (VPC, SCM, bootstrap, E–R)
-├── reference/IW1/       <- Phase 1 (IW1) final estimates, for comparison
+├── reference/IW1/       <- Phase 1 (IW1) NCA results: html report, qmd source (data not included), individual parameters (csv)
 └── report/              <- report drafts
 ```
 
@@ -76,7 +76,7 @@ The big PsN working folders (`modelfit_dir`, `vpc_dir`, `scm_dir`, `bootstrap_di
 ## Workflow
 
 **Vincent (models):** for each new run
-1. In Pirana, open `runs/`, *Duplicate* the previous model and run it there (all outputs stay in `runs/`).
+1. In Pirana, open `runs/`, *Duplicate* the previous model and run it there (all outputs stay in `runs/`). Runs are launched with NONMEM parallelization (PsN execute options `-parafile=C:\nm76g64\run\mpiwini8.pnm -nodes=8`): identical results, about 3–4 times faster.
 2. Add one line to the run log below.
 3. If the run becomes the new reference model: empty `latest/`, copy all the `runXX` files (`.mod`, `.lst`, `.ext`, `.phi`, `.cov`, `.cor`, `.coi`, tables, plots) into it, and update the "Current model" line.
 4. Commit with a short message, e.g. `run03: add metabolite compartment (dOFV -245)`.
@@ -93,23 +93,57 @@ The big PsN working folders (`modelfit_dir`, `vpc_dir`, `scm_dir`, `bootstrap_di
 | Member | Tasks |
 |---|---|
 | Vincent | Base and final models (NONMEM/PsN/Pirana), launches all runs |
-| Member 2 | EDA, then VPC / pcVPC |
-| Member 3 | SCM preparation, final SCM, then exposure–response |
-| Member 4 | Bootstrap, GOF scripts, comparison with Phase 1 parameters |
+| Tom | EDA, then VPC / pcVPC |
+| Selma | SCM preparation, final SCM, then exposure–response |
+| Stan | Bootstrap, GOF scripts, comparison with Phase 1 parameters |
 | All | Phase 3 dosing discussion and report |
 
 ---
 
 ## Run log
 
-**Current model (`latest/`):** run02 (parent only, 1-cmt, all data for BLQ, proportional error model selected after run03–run04)
+**Current model (`latest/`):** run10 (parent only, 1-cmt, ADVAN7, IIV on CL, V and KA, all data for BLQ, proportional error)
 
 | Run | Based on | Description (one change per run) | OFV | ΔOFV | Notes / decision |
 |---|---|---|---|---|---|
 | run01 | – | Parent only, 1-cmt + depot (ADVAN13), first-order absorption, IIV on CL and V, proportional error, BLQ excluded (M1) | 1379.645 | – | Minimization successful, covariance step successful. CL/F 3.34 L/h, V/F 15.1 L, KA 0.184 h⁻¹; ω²(CL) 0.517, ω²(V) 0.293; σ²(prop) 0.0111.|
-| run02 | run01 | run01 + all data method for BLQ (40 parent values < LOQ kept) | 1206.141 | n.a. (different data: 588 vs 548 obs) | Minimization successful (3.1 sig. digits), covariance step successful, condition number ≈ 59. CL/F 3.41 L/h, V/F 20.2 L, KA 0.251 h⁻¹; ω²(CL) 0.561, ω²(V) 0.280; σ²(prop) 0.0105. New reference dataset for run03–run04. Same fit quality as run01 (CWRES centred, SD 1.0, no funnel). Peaks slightly under-predicted (absorption?). PRED strongly over-predicts BLQ patients (mostly CYP2D6 AS 3): CYP2D6 effect expected. KA and k swapped compared with run01 (flip-flop to be investigated). |
+| run02 | run01 | run01 + all data method for BLQ (40 parent values < LOQ kept) | 1206.141 | n.a. (different data: 588 vs 548 obs) | Minimization successful (3.1 sig. digits), covariance step successful, condition number ≈ 59. CL/F 3.41 L/h, V/F 20.2 L, KA 0.251 h⁻¹; ω²(CL) 0.561, ω²(V) 0.280; σ²(prop) 0.0105. New reference dataset for run03–run04. Same fit quality as run01 (CWRES centred, SD 1.0, no funnel). Peaks slightly under-predicted (absorption?). PRED strongly over-predicts BLQ patients (mostly CYP2D6 AS 3): CYP2D6 effect expected. KA and k swapped compared with run01 (flip-flop investigated: excluded, see run05 and Key modelling decisions). |
 | run03 | run02 | run02 + additive error model (instead of proportional) | 1804.080 | +597.9 vs run02 (not nested, same number of parameters) | Minimization successful (3.9 sig. digits), covariance step successful, condition number ≈ 36. CL/F 3.39 L/h, V/F 10.2 L, KA 0.153 h⁻¹; ω²(CL) 0.580, ω²(V) 0.160; σ²(add) 2.85 (SD ≈ 1.7 µg/L for all concentrations); ε-shrinkage 12 %. \|IWRES\| increases with IPRED, low concentrations over-predicted (DV vs IPRED log), 6.5 % of CWRES outside ±2. KA and k swapped back compared with run02 (KA < k): flip-flop sensitivity. **Rejected**: run02 (proportional) remains the reference |
 | run04 | run02 | run02 + combined error model (proportional + additive) | 1206.174 | +0.03 vs run02 (nested, +1 parameter) | Minimization terminated due to rounding errors; additive σ² near its boundary (4E-06, i.e. SD ≈ 0.002 µg/L); no covariance step. All other estimates identical to run02 (CL/F 3.41 L/h, V/F 20.2 L, KA 0.251 h⁻¹; ω²(CL) 0.561, ω²(V) 0.280; σ²(prop) 0.0105). The additive component collapses to 0: not supported by the data, the rounding errors come from this non-identifiable parameter. **Rejected**: proportional error model (run02) selected |
+| run05 | run02 | Flip-flop control run (not a candidate model): run02 with typical KA constrained below typical K (KA = K × θ, 0 < θ < 1) | 1215.604 | +9.5 vs run02 (same number of parameters) | Minimization successful (3.3 sig. digits); KA/K ratio at its upper bound (0.998, i.e. KA ≈ K); no covariance step. CL/F 4.07 L/h, V/F 17.5 L; ω²(CL) 0.595 (ETABAR significantly different from 0), ω²(V) 0.277; σ²(prop) 0.0109. No acceptable solution on the flip-flop side: the data favour KA > K (run02 solution). run02 remains the reference |
+| run06 | run02 | run02 + absorption lag time (ALAG1) | 1206.162 | +0.02 vs run02 (nested, +1 parameter) | Minimization successful (3.5 sig. digits); ALAG1 estimated at its lower bound (0.004 h); no covariance step. All other estimates identical to run02; GOF unchanged. Some patients show rising concentrations from 0.4–0.6 h after the dose, so a common lag time is not supported. **Rejected** |
+| run07 | run02 | run02 + peripheral compartment (2-cmt disposition, Q and V3) | 1203.049 | −3.09 vs run02 (nested, +2 parameters, critical value 5.99) | First attempt (single core) stopped after 50 iterations (~2 h 20) without convergence; restarted from the iteration-50 estimates with 8 cores (MPI). Minimization successful (3.2 sig. digits) but "problems occurred"; covariance step aborted (R matrix non-positive semidefinite). CL/F 3.41 L/h, V2/F 17.5 L, KA 0.245 h⁻¹, Q/F 4.70 L/h, V3/F 1.99 L; ω²(CL) 0.564, ω²(V2) 0.346; σ²(prop) 0.0106. Small, rapidly equilibrating peripheral compartment (V3 ≈ 10 % of total volume, Q/V3 ≈ 2.4 h⁻¹); V2 + V3 (19.5 L) ≈ V/F of run02 (20.2 L). GOF unchanged vs run02 (peak under-prediction in DV vs IPRED persists). **Rejected**: run02 remains the reference |
+| run08 | run02 | run02 + IIV on KA (exponential) | 1200.903 | −5.24 vs run02 (nested, +1 parameter, critical value 3.84) | Minimization successful (3.2 sig. digits) but "problems occurred"; covariance step aborted (R matrix non-positive semidefinite). CL/F 3.42 L/h, V/F 19.5 L, KA 0.244 h⁻¹; ω²(CL) 0.569, ω²(V) 0.251, ω²(KA) 0.029 (CV ≈ 17 %); σ²(prop) 0.0102. η-shrinkage KA 52 % (CL 0 %, V 6 %). GOF almost unchanged vs run02 (CWRES bump 4–8 h after dose only slightly reduced; under-prediction of the highest concentrations in DV vs IPRED persists). Statistically significant but poorly supported (high shrinkage, no covariance step, no visible GOF gain). **Not retained for now**: run02 remains the reference; IIV on KA to be re-tested on the final structural model |
+| run09 | run02 | run02 rewritten with ADVAN7 (general linear model, rate constants K12 = KA, K20 = CL/V); control run, same model | 1206.142 | +0.0001 vs run02 (same model) | Minimization successful (3.1 sig. digits), covariance step successful. Estimates identical to run02 (5 significant digits); standard errors differ by up to ~10 % (e.g. SE of CL/F 0.289 vs 0.327), reflecting the numerical precision of the ADVAN13 ODE solver (TOL=6). Run time: estimation 71 s and covariance 58 s on 1 core (run02: 159 s and 109 s), 24 s and 18 s with 8 cores (MPI). **ADVAN7 used from now on** |
+| run10 | run09 | run09 + IIV on KA (exponential); same model and initial estimates as run08, with ADVAN7 | 1200.903 | −5.24 vs run09 (nested, +1 parameter, critical value 3.84) | Minimization successful (3.5 sig. digits), **covariance step successful**, condition number ≈ 46. CL/F 3.42 L/h (RSE 8.5 %), V/F 19.5 L (6.9 %), KA 0.244 h⁻¹ (5.1 %); ω²(CL) 0.568 (15.5 %), ω²(V) 0.251 (17.4 %), ω²(KA) 0.029 (34.1 %; CV ≈ 17 %); σ²(prop) 0.0102 (6.9 %). η-shrinkage KA 52 % (CL 0 %, V 6 %): individual KA estimates poorly informed, ETA3-based diagnostics unreliable. Same OFV and estimates as run08: the covariance failure of run08 was numerical (ADVAN13 ODE solver, TOL=6). Run time with 8 cores: 40 s + 37 s (run08: 200 s + 163 s). **New reference model** |
+
+---
+
+## Key modelling decisions
+
+| Topic | Decision | Justification |
+|---|---|---|
+| BLQ values (parent < 1 µg/L) | All data method (reported values kept) | Values reported in the dataset; 6.8 % BLQ, concentrated in CYP2D6 AS 3 patients (M1 would remove information from this subgroup). M3 planned as sensitivity analysis on the final model |
+| Residual error model | Proportional | Additive rejected (run03, ΔOFV +597.9); combined not supported (run04, additive σ → 0, ΔOFV +0.03) |
+| Flip-flop | Excluded (KA > K) | KA > K in run02; constrained KA < K rejected (run05, ΔOFV +9.5, ratio at its bound); IW1 Phase 1 IV/oral data show identical IV and oral half-lives (ratio 1.00, 95 % CI 0.90–1.10) |
+| Absorption delay | No lag time | ALAG1 estimated at 0 (run06, ΔOFV +0.02); concentrations already rise 0.4–0.6 h after the dose in some patients |
+| Number of compartments (parent) | One compartment | Two-compartment model not supported (run07: ΔOFV −3.09 for 2 parameters, covariance step aborted, small and rapidly equilibrating peripheral compartment); IW1 Phase 1 IV profiles declined monoexponentially (confirmed by PKanalix compartmental fits) |
+| PREDPP routine | ADVAN7 (general linear model) from run09 | Same model and OFV as the ADVAN13 version (run09 vs run02, ΔOFV < 0.001); faster and more precise (matrix exponential instead of step-by-step ODE solving), and allows adding the metabolite and urine compartments. Linearity supported by IW1 (log-linear IV decline at ~1000-fold higher concentrations). ODEs kept as comments in the control streams |
+| IIV on KA | Included (exponential, ω² 0.029, CV ≈ 17 %) | run10: ΔOFV −5.24 vs run09, covariance step successful, RSE 34 %. η-shrinkage 52 %: ETA3 not used for covariate screening. The covariance failure of run08 (same model) was caused by the ADVAN13 numerical solver. To be re-checked after adding the metabolite |
+
+---
+
+## Next steps
+
+Planned model development (one change per run, see the run log above):
+
+1. **Metabolite**: add the active metabolite (ADVAN7, parent to metabolite conversion) and justify the identifiability of the fraction metabolised (fm/F). Re-check IIV on KA, as the metabolite profile adds information on absorption.
+2. **Urine**: add the cumulative urinary excretion of the parent (renal route).
+3. **BLQ (M3)**: sensitivity analysis with the M3 method on the final structural model.
+4. **Correlation between CL and V** (`$OMEGA BLOCK`): ETA1-ETA2 correlation of about 0.88 in run10 (individual estimates, low shrinkage), possibly reflecting variability in bioavailability (F) shared by CL/F and V/F (alternative: IIV on F). To be tested before the SCM.
+5. **Covariates (SCM)**: CYP2D6 activity score is the first candidate (strong trend of DV/PRED with activity score); eGFR on renal clearance once urine is modelled. The eta-shrinkage on KA is about 52 %, so ETA(KA)-based covariate screening is not reliable.
+6. **Evaluation and use of the final model**: GOF, VPC/pcVPC, bootstrap, comparison with Phase 1 (IW1), exposure-response on tumour size and Phase 3 dosing discussion.
+
 ---
 
 ## Use of AI tools
@@ -119,5 +153,6 @@ Claude (Anthropic) was used as an assistant in this project:
 - **Repository set-up:** folder structure, README, `.gitignore` and `.gitattributes`.
 - **NONMEM models:** the control streams are written by the team, then reviewed and corrected with the help of Claude (syntax, coding of the model, initial estimates).
 - **R scripts:** help with writing, commenting and debugging code.
+- **Documentation:** wording of the run log and of the key modelling decisions in this README, based on the team's interpretation of each run.
 
-All modelling choices, model runs (NONMEM/PsN/Pirana) and the interpretation of the results are made and checked by the team. Commits made with Claude's help are marked `Co-Authored-By: Claude` in the commit history.
+All modelling choices, model runs (NONMEM/PsN/Pirana) and the interpretation of the results are made and checked by the team.
