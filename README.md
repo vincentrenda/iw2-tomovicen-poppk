@@ -76,7 +76,7 @@ The big PsN working folders (`modelfit_dir`, `vpc_dir`, `scm_dir`, `bootstrap_di
 ## Workflow
 
 **Vincent (models):** for each new run
-1. In Pirana, open `runs/`, *Duplicate* the previous model and run it there (all outputs stay in `runs/`).
+1. In Pirana, open `runs/`, *Duplicate* the previous model and run it there (all outputs stay in `runs/`).Runs are launched with NONMEM parallelization (PsN execute options `-parafile=C:\nm76g64\run\mpiwini8.pnm -nodes=8`): identical results, about 3–4 times faster.
 2. Add one line to the run log below.
 3. If the run becomes the new reference model: empty `latest/`, copy all the `runXX` files (`.mod`, `.lst`, `.ext`, `.phi`, `.cov`, `.cor`, `.coi`, tables, plots) into it, and update the "Current model" line.
 4. Commit with a short message, e.g. `run03: add metabolite compartment (dOFV -245)`.
@@ -112,6 +112,7 @@ The big PsN working folders (`modelfit_dir`, `vpc_dir`, `scm_dir`, `bootstrap_di
 | run04 | run02 | run02 + combined error model (proportional + additive) | 1206.174 | +0.03 vs run02 (nested, +1 parameter) | Minimization terminated due to rounding errors; additive σ² near its boundary (4E-06, i.e. SD ≈ 0.002 µg/L); no covariance step. All other estimates identical to run02 (CL/F 3.41 L/h, V/F 20.2 L, KA 0.251 h⁻¹; ω²(CL) 0.561, ω²(V) 0.280; σ²(prop) 0.0105). The additive component collapses to 0: not supported by the data, the rounding errors come from this non-identifiable parameter. **Rejected**: proportional error model (run02) selected |
 | run05 | run02 | Flip-flop control run (not a candidate model): run02 with typical KA constrained below typical K (KA = K × θ, 0 < θ < 1) | 1215.604 | +9.5 vs run02 (same number of parameters) | Minimization successful (3.3 sig. digits); KA/K ratio at its upper bound (0.998, i.e. KA ≈ K); no covariance step. CL/F 4.07 L/h, V/F 17.5 L; ω²(CL) 0.595 (ETABAR significantly different from 0), ω²(V) 0.277; σ²(prop) 0.0109. No acceptable solution on the flip-flop side: the data favour KA > K (run02 solution). run02 remains the reference |
 | run06 | run02 | run02 + absorption lag time (ALAG1) | 1206.162 | +0.02 vs run02 (nested, +1 parameter) | Minimization successful (3.5 sig. digits); ALAG1 estimated at its lower bound (0.004 h); no covariance step. All other estimates identical to run02; GOF unchanged. Some patients show rising concentrations from 0.4–0.6 h after the dose, so a common lag time is not supported. **Rejected** |
+| run07 | run02 | run02 + peripheral compartment (2-cmt disposition, Q and V3) | 1203.049 | −3.09 vs run02 (nested, +2 parameters, critical value 5.99) | First attempt (single core) stopped after 50 iterations (~2 h 20) without convergence; restarted from the iteration-50 estimates with 8 cores (MPI). Minimization successful (3.2 sig. digits) but "problems occurred"; covariance step aborted (R matrix non-positive semidefinite). CL/F 3.41 L/h, V2/F 17.5 L, KA 0.245 h⁻¹, Q/F 4.70 L/h, V3/F 1.99 L; ω²(CL) 0.564, ω²(V2) 0.346; σ²(prop) 0.0106. Small, rapidly equilibrating peripheral compartment (V3 ≈ 10 % of total volume, Q/V3 ≈ 2.4 h⁻¹); V2 + V3 (19.5 L) ≈ V/F of run02 (20.2 L). GOF unchanged vs run02 (peak under-prediction in DV vs IPRED persists). **Rejected**: run02 remains the reference |
 
 ---
 
@@ -123,6 +124,7 @@ The big PsN working folders (`modelfit_dir`, `vpc_dir`, `scm_dir`, `bootstrap_di
 | Residual error model | Proportional | Additive rejected (run03, ΔOFV +597.9); combined not supported (run04, additive σ → 0, ΔOFV +0.03) |
 | Flip-flop | Excluded (KA > K) | KA > K in run02; constrained KA < K rejected (run05, ΔOFV +9.5, ratio at its bound); IW1 Phase 1 IV/oral data show identical IV and oral half-lives (ratio 1.00, 95 % CI 0.90–1.10) |
 | Absorption delay | No lag time | ALAG1 estimated at 0 (run06, ΔOFV +0.02); concentrations already rise 0.4–0.6 h after the dose in some patients |
+| Number of compartments (parent) | One compartment | Two-compartment model not supported (run07: ΔOFV −3.09 for 2 parameters, covariance step aborted, small and rapidly equilibrating peripheral compartment); IW1 Phase 1 IV profiles declined monoexponentially (confirmed by PKanalix compartmental fits) |
 
 ---
 
