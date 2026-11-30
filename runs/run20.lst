@@ -1,0 +1,1102 @@
+30-11-26 
+23:42
+;; 1. Based on: run19
+;; 2. Description: Run 20 - Clean-up of run19 (ETAs of CLNR and KA removed, ETAs renumbered), control run
+$PROBLEM    Run 20 - Clean-up of run19 (control run,OFV must equal
+;           run19)
+; Columns read by position (names can differ from the CSV header)
+$INPUT      ID TIME AMT ADDL II EVID MDV CMT DV FLAG BLQ LOQ BW AGE
+            ALB CREAT EGFR CYP ETHN
+; IGNORE=@        : skip the header line
+
+; FLAG.EQ.4       : drop tumour (4)
+
+; BLQ parent values (< 1 ug/L) are kept: all data method (reported values available)
+$DATA      IW2_NONMEM.csv IGNORE=@ IGNORE=(FLAG.EQ.4)
+
+; ADVAN7 = general linear model with real eigenvalues (no $DES, no TOL needed):
+
+; the system is solved from the rate constants Kij (drug moves from compartment i to j)
+$SUBROUTINE ADVAN7
+; Compartment numbers must match CMT in the dataset (1 = depot, 2 = parent, 3 = metabolite, 4 = urine)
+
+; The output compartment (number 0 in the Kij names) is added automatically by NONMEM
+$MODEL      COMP=(DEPOT,DEFDOSE) ; 1 gut
+            COMP=(CENTRAL,DEFOBS) ; 2 parent
+            COMP=(METABOLITE) ; 3 metabolite
+            COMP=(URINE) ; 4 urine
+$PK
+  ; CYP2D6 effect on CLNR added before the SCM (mechanism-based): in run15, the systemic
+  ; non-renal clearance was ~0 in AS 0.5 to 2 and high only in AS 3, which a log-normal IIV
+  ; cannot describe (estimation failed). Categorical covariate, one THETA per group (course, module 3.1)
+  TVCLNR = THETA(1)                    ; non-renal clearance, CYP2D6 AS 0.5 to 2 (reference)
+  IF (CYP.EQ.5) TVCLNR = THETA(8)      ; non-renal clearance, CYP2D6 AS 3 (CYP = 5 in the dataset)
+  TVV    = THETA(2)
+  TVKA   = THETA(3)
+  TVCLM  = THETA(4) ; clearance of metabolite
+  TVVM   = THETA(5) ; volume of metabolite
+  TVFPE  = THETA(6) ; first-pass effect, fraction of the absorbed dose converted to the metabolite during first pass (presystemic)
+  TVCLR  = THETA(7) ; renal clearance of the parent
+
+  ; IIV structure (clean-up of run19, same model): no IIV on CLNR (run16-17) and KA (run18-19).
+  ; ETAs renumbered so that V, CLM and VM are consecutive (needed for a later $OMEGA BLOCK)
+  CLNR = TVCLNR               ; no IIV (all variability explained by the CYP2D6 groups, run16-17)
+  KA   = TVKA                 ; no IIV (omega -> 0 once IIV on VM was added, run18-19)
+  V    = TVV   * EXP(ETA(1))  ; IIV on V
+  CLM  = TVCLM * EXP(ETA(2))  ; IIV on CLM: without it, the metabolite-specific between-patient variability would go into the residual error
+  VM   = TVVM  * EXP(ETA(3))  ; IIV on VM (run18)
+  LGFPE = LOG(TVFPE/(1-TVFPE)) + ETA(4)   ; logit scale: IIV keeps FPE between 0 and 1
+  FPE   = EXP(LGFPE)/(1+EXP(LGFPE))       ; back-transformation to a fraction
+  CLR  = TVCLR * EXP(ETA(5))  ; IIV on CLR (between-patient variability of renal excretion, eGFR to be tested at the SCM)
+
+  K12 = KA*(1-FPE)          ; depot (1) -> central (2), absorption (1/h)
+  K13 = FPE*KA              ; depot (1) -> metabolite (3)
+  K23 = CLNR / V            ; central (2) -> metabolite (3): assumes all non-renal clearance forms the measured metabolite (fm = 1 for CLNR, not identifiable), so CLM and VM are apparent
+  K24 = CLR / V             ; central (2) -> renal elimination (4)
+  K30 = CLM / VM            ; metabolite (3) -> elimination
+
+;   DADT(1) = -K12*A(1) - K13*A(1)
+;   DADT(2) =  K12*A(1) - K23*A(2) - K24*A(2)
+;   DADT(3) =  K23*A(2) - K30*A(3) + K13*A(1)
+;   DADT(4) =  K24*A(2)
+$ERROR
+  IF (CMT.EQ.2) THEN                       ; parent
+    IPRED = A(2) / V
+    W     = IPRED * SQRT(SIGMA(1,1))       ; SD of the error (for IWRES only)
+    Y     = IPRED + IPRED * EPS(1)         ; proportional error
+  ENDIF
+
+  IF (CMT.EQ.3) THEN                       ; metabolite
+    IPRED = A(3) / VM
+    W     = IPRED * SQRT(SIGMA(2,2))       ; SD of the error (for IWRES only)
+    Y     = IPRED + IPRED * EPS(2)         ; proportional error
+  ENDIF
+
+  IF (CMT.EQ.4) THEN                       ; urine (cumulative amount, ug)
+    IPRED = A(4)
+    W     = IPRED * SQRT(SIGMA(3,3))       ; SD of the error (for IWRES only)
+    Y     = IPRED + IPRED * EPS(3)         ; proportional error
+  ENDIF
+  ; NM-TRAN does not allow EPS in a nested IF (ELSE IF), hence three separate IF blocks
+
+  IF (W.LE.0.0001) W = 0.0001
+  IRES  = DV - IPRED
+  IWRES = IRES / W                         ; standardised (SD ~ 1)
+
+; Initial estimates: final estimates of run19 (full precision, so that the OFV can be compared)
+; (see run13.mod for how the first initial values were derived)
+$THETA  (0,0.0751408) ; 1 CLNR (L/h),CYP2D6 AS 0.5 to 2: run19
+ (0,7.39439) ; 2 V/F (L): run19
+ (0,0.279419) ; 3 KA (1/h): run19
+ (0,0.711623) ; 4 CLM (L/h): run19
+ (0,9.84887) ; 5 VM (L): run19
+ (0,0.63039,1) ; 6 FPE: typical value (fraction),run19
+ (0,0.968552) ; 7 CLR (L/h): run19
+ (0,1.13736) ; 8 CLNR (L/h),CYP2D6 AS 3: run19
+$OMEGA  0.0453518  ; ETA(1) IIV V (run19 ETA2)
+ 0.0225501  ; ETA(2) IIV CLM (run19 ETA4)
+ 0.0246441  ; ETA(3) IIV VM (run19 ETA7)
+ 0.656592  ; ETA(4) IIV FPE, on the logit scale, not a CV (run19 ETA5)
+ 0.0518622  ; ETA(5) IIV CLR (run19 ETA6)
+$SIGMA  0.0103517  ; proportional error, parent (run19)
+ 0.0103423  ; proportional error, metabolite (run19)
+ 0.04  FIX  ; proportional error, urine, fixed (CV 20 %, assay + collection error, one urine sample per patient)
+; Control run: same model and same estimation settings as run19, started from the run19 estimates.
+; The OFV must be the same as run19 (4092.367) and the estimates identical, which checks the ETA renumbering.
+$ESTIMATION METHOD=1 INTERACTION MAXEVAL=9999 SIGDIGITS=3 PRINT=5
+            NOABORT
+$COVARIANCE PRINT=E
+; DV, PRED, RES and WRES are appended automatically by NONMEM at the end of sdtab
+$TABLE      ID TIME MDV EVID CMT FLAG IPRED CWRES IWRES NPDE BLQ
+            ONEHEADER NOPRINT FILE=sdtab20
+$TABLE      ID CLNR V KA CLM VM FPE CLR ETA1 ETA2 ETA3 ETA4 ETA5
+            ONEHEADER NOPRINT FIRSTONLY NOAPPEND FILE=patab20
+$TABLE      ID BW AGE ALB CREAT EGFR ONEHEADER NOPRINT FIRSTONLY
+            NOAPPEND FILE=cotab20
+$TABLE      ID CYP ETHN ONEHEADER NOPRINT FIRSTONLY NOAPPEND
+            FILE=catab20
+
+  
+NM-TRAN MESSAGES 
+  
+ WARNINGS AND ERRORS (IF ANY) FOR PROBLEM    1
+             
+ (WARNING  2) NM-TRAN INFERS THAT THE DATA ARE POPULATION.
+             
+ (WARNING  3) THERE MAY BE AN ERROR IN THE ABBREVIATED CODE. THE FOLLOWING
+ ONE OR MORE RANDOM VARIABLES ARE DEFINED WITH "IF" STATEMENTS THAT DO NOT
+ PROVIDE DEFINITIONS FOR BOTH THE "THEN" AND "ELSE" CASES. IF ALL
+ CONDITIONS FAIL, THE VALUES OF THESE VARIABLES WILL BE ZERO.
+  
+   IPRED W Y
+
+             
+ (WARNING  79) SIGMA IS USED ON THE RIGHT. WITH A SUBSEQUENT RUN, IF AN
+ INITIAL ESTIMATE OF A DIAGONAL BLOCK OF SIGMA IS TO BE COMPUTED BY
+ NONMEM, THAT BLOCK WILL BE SET TO AN IDENTITY MATRIX DURING THAT
+ COMPUTATION. THIS COULD LEAD TO AN ARITHMETIC EXCEPTION.*
+
+ * THE MAXIMUM NUMBER OF WARNINGS OF ONE OR MORE TYPES WAS REACHED.
+ IT IS POSSIBLE THAT SOME WARNING MESSAGES WERE SUPPRESSED.
+  
+Note: Analytical 2nd Derivatives are constructed in FSUBS but are never used.
+      You may insert $ABBR DERIV2=NO after the first $PROB to save FSUBS construction and compilation time
+  
+  
+License Registered to: Leuven Pharmacometrics Research Group Belgium
+Expiration Date:    30 SEP 2027
+Current Date:       30 NOV 2026
+Days until program expires : 305
+1NONLINEAR MIXED EFFECTS MODEL PROGRAM (NONMEM) VERSION 7.6.0 (nm760)
+ ORIGINALLY DEVELOPED BY STUART BEAL, LEWIS SHEINER, AND ALISON BOECKMANN
+ CURRENT DEVELOPERS ARE ROBERT BAUER, ICON DEVELOPMENT SOLUTIONS,
+ AND ALISON BOECKMANN. IMPLEMENTATION, EFFICIENCY, AND STANDARDIZATION
+ PERFORMED BY NOUS INFOSYSTEMS.
+
+ PROBLEM NO.:         1
+ Run 20 - Clean-up of run19 (control run,OFV must equal
+0DATA CHECKOUT RUN:              NO
+ DATA SET LOCATED ON UNIT NO.:    2
+ THIS UNIT TO BE REWOUND:        NO
+ CREATE/ADD TO FDATA.csv:        YES
+ NO. OF DATA RECS IN DATA SET:     1576
+ NO. OF DATA ITEMS IN DATA SET:  19
+ ID DATA ITEM IS DATA ITEM NO.:   1
+ DEP VARIABLE IS DATA ITEM NO.:   9
+ MDV DATA ITEM IS DATA ITEM NO.:  7
+0INDICES PASSED TO SUBROUTINE PRED:
+   6   2   3   0   0   5   8   0   0   0   4
+0LABELS FOR DATA ITEMS:
+ ID TIME AMT ADDL II EVID MDV CMT DV FLAG BLQ LOQ BW AGE ALB CREAT EGFR CYP ETHN
+0(NONBLANK) LABELS FOR PRED-DEFINED ITEMS:
+ CLNR KA V CLM VM FPE CLR IPRED IWRES
+0FORMAT FOR DATA:
+ (2(7E10.0/),5E10.0)
+
+ TOT. NO. OF OBS RECS:     1256
+ TOT. NO. OF INDIVIDUALS:       80
+0LENGTH OF THETA:   8
+0DEFAULT THETA BOUNDARY TEST OMITTED:    NO
+0OMEGA HAS SIMPLE DIAGONAL FORM WITH DIMENSION:   5
+0DEFAULT OMEGA BOUNDARY TEST OMITTED:    NO
+0SIGMA HAS BLOCK FORM:
+  1
+  0  2
+  0  0  3
+0DEFAULT SIGMA BOUNDARY TEST OMITTED:    NO
+0INITIAL ESTIMATE OF THETA:
+ LOWER BOUND    INITIAL EST    UPPER BOUND
+  0.0000E+00     0.7514E-01     0.1000E+07
+  0.0000E+00     0.7394E+01     0.1000E+07
+  0.0000E+00     0.2794E+00     0.1000E+07
+  0.0000E+00     0.7116E+00     0.1000E+07
+  0.0000E+00     0.9849E+01     0.1000E+07
+  0.0000E+00     0.6304E+00     0.1000E+01
+  0.0000E+00     0.9686E+00     0.1000E+07
+  0.0000E+00     0.1137E+01     0.1000E+07
+0INITIAL ESTIMATE OF OMEGA:
+ 0.4535E-01
+ 0.0000E+00   0.2255E-01
+ 0.0000E+00   0.0000E+00   0.2464E-01
+ 0.0000E+00   0.0000E+00   0.0000E+00   0.6566E+00
+ 0.0000E+00   0.0000E+00   0.0000E+00   0.0000E+00   0.5186E-01
+0INITIAL ESTIMATE OF SIGMA:
+ BLOCK SET NO.   BLOCK                                                                    FIXED
+        1                                                                                   NO
+                  0.1035E-01
+        2                                                                                   NO
+                  0.1034E-01
+        3                                                                                  YES
+                  0.4000E-01
+0COVARIANCE STEP OMITTED:        NO
+ EIGENVLS. PRINTED:             YES
+ SPECIAL COMPUTATION:            NO
+ COMPRESSED FORMAT:              NO
+ GRADIENT METHOD USED:     NOSLOW
+ SIGDIGITS ETAHAT (SIGLO):                  -1
+ SIGDIGITS GRADIENTS (SIGL):                -1
+ EXCLUDE COV FOR FOCE (NOFCOV):              NO
+ Cholesky Transposition of R Matrix (CHOLROFF):0
+ KNUTHSUMOFF:                                -1
+ RESUME COV ANALYSIS (RESUME):               NO
+ SIR SAMPLE SIZE (SIRSAMPLE):
+ NON-LINEARLY TRANSFORM THETAS DURING COV (THBND): 1
+ PRECONDTIONING CYCLES (PRECOND):        0
+ PRECONDTIONING TYPES (PRECONDS):        TOS
+ FORCED PRECONDTIONING CYCLES (PFCOND):0
+ PRECONDTIONING TYPE (PRETYPE):        0
+ FORCED POS. DEFINITE SETTING DURING PRECONDITIONING: (FPOSDEF):0
+ SIMPLE POS. DEFINITE SETTING: (POSDEF):-1
+0TABLES STEP OMITTED:    NO
+ NO. OF TABLES:           4
+ SEED NUMBER (SEED):    11456
+ NPDTYPE:    0
+ INTERPTYPE:    0
+ RANMETHOD:             3U
+ MC SAMPLES (ESAMPLE):    300
+ WRES SQUARE ROOT TYPE (WRESCHOL): EIGENVALUE
+0-- TABLE   1 --
+0RECORDS ONLY:    ALL
+04 COLUMNS APPENDED:    YES
+ PRINTED:                NO
+ HEADERS:               ONE
+ FILE TO BE FORWARDED:   NO
+ FORMAT:                S1PE11.4
+ IDFORMAT:
+ LFORMAT:
+ RFORMAT:
+ FIXED_EFFECT_ETAS:
+0USER-CHOSEN ITEMS:
+ ID TIME MDV EVID CMT FLAG IPRED CWRES IWRES NPDE BLQ
+0-- TABLE   2 --
+0RECORDS ONLY:    FIRSTONLY
+04 COLUMNS APPENDED:    NO
+ PRINTED:                NO
+ HEADERS:               ONE
+ FILE TO BE FORWARDED:   NO
+ FORMAT:                S1PE11.4
+ IDFORMAT:
+ LFORMAT:
+ RFORMAT:
+ FIXED_EFFECT_ETAS:
+0USER-CHOSEN ITEMS:
+ ID CLNR V KA CLM VM FPE CLR ETA1 ETA2 ETA3 ETA4 ETA5
+0-- TABLE   3 --
+0RECORDS ONLY:    FIRSTONLY
+04 COLUMNS APPENDED:    NO
+ PRINTED:                NO
+ HEADERS:               ONE
+ FILE TO BE FORWARDED:   NO
+ FORMAT:                S1PE11.4
+ IDFORMAT:
+ LFORMAT:
+ RFORMAT:
+ FIXED_EFFECT_ETAS:
+0USER-CHOSEN ITEMS:
+ ID BW AGE ALB CREAT EGFR
+0-- TABLE   4 --
+0RECORDS ONLY:    FIRSTONLY
+04 COLUMNS APPENDED:    NO
+ PRINTED:                NO
+ HEADERS:               ONE
+ FILE TO BE FORWARDED:   NO
+ FORMAT:                S1PE11.4
+ IDFORMAT:
+ LFORMAT:
+ RFORMAT:
+ FIXED_EFFECT_ETAS:
+0USER-CHOSEN ITEMS:
+ ID CYP ETHN
+1DOUBLE PRECISION PREDPP VERSION 7.6.0 (nm760)
+
+ GENERAL LINEAR KINETICS MODEL WITH REAL EIGENVALUES (ADVAN7)
+0MODEL SUBROUTINE USER-SUPPLIED - ID NO. 9999
+0MAXIMUM NO. OF BASIC PK PARAMETERS:   5
+0RATE CONSTANT PARAMETERS - ASSIGNMENT OF ROWS IN GG
+            TO COMPT.
+  FROM      1    2    3    4    5
+  COMPT.
+    1       *    1    2    -    -
+    2       -    *    3    4    -
+    3       -    -    *    -    5
+    4       -    -    -    *    -
+             * LINK FROM A COMPARTMENT TO ITSELF IS NOT POSSIBLE
+             - LINK BETWEEN THESE COMPARTMENTS IS NOT DEFINED FOR THIS MODEL
+0COMPARTMENT ATTRIBUTES
+ COMPT. NO.   FUNCTION                         INITIAL    ON/OFF      DOSE      DEFAULT    DEFAULT
+                                               STATUS     ALLOWED    ALLOWED    FOR DOSE   FOR OBS.
+    1         DEPOT                              ON         YES        YES        YES        NO
+    2         CENTRAL                            ON         YES        YES        NO         YES
+    3         METABOLITE                         ON         YES        YES        NO         NO
+    4         URINE                              ON         YES        YES        NO         NO
+    5         OUTPUT                             OFF        YES        NO         NO         NO
+1
+ ADDITIONAL PK PARAMETERS - ASSIGNMENT OF ROWS IN GG
+ COMPT. NO.                             INDICES
+              SCALE      BIOAVAIL.   ZERO-ORDER  ZERO-ORDER  ABSORB
+                         FRACTION    RATE        DURATION    LAG
+    1            *           *           *           *           *
+    2            *           *           *           *           *
+    3            *           *           *           *           *
+    4            *           *           *           *           *
+    5            *           -           -           -           -
+             - PARAMETER IS NOT ALLOWED FOR THIS MODEL
+             * PARAMETER IS NOT SUPPLIED BY PK SUBROUTINE;
+               WILL DEFAULT TO ONE IF APPLICABLE
+0DATA ITEM INDICES USED BY PRED ARE:
+   EVENT ID DATA ITEM IS DATA ITEM NO.:      6
+   TIME DATA ITEM IS DATA ITEM NO.:          2
+   DOSE AMOUNT DATA ITEM IS DATA ITEM NO.:   3
+   INTERVAL DATA ITEM IS DATA ITEM NO.:      5
+   ADDL. DOSES DATA ITEM IS DATA ITEM NO.:   4
+   COMPT. NO. DATA ITEM IS DATA ITEM NO.:    8
+
+0PK SUBROUTINE CALLED WITH EVERY EVENT RECORD.
+ PK SUBROUTINE NOT CALLED AT NONEVENT (ADDITIONAL OR LAGGED) DOSE TIMES.
+0ERROR SUBROUTINE CALLED WITH EVERY EVENT RECORD.
+0ERROR SUBROUTINE INDICATES THAT DERIVATIVES OF COMPARTMENT AMOUNTS ARE USED.
+
+ #PARA: PARAFILE=C:\nm76g64\run\mpiwini8.pnm, PROTOCOL=MPI, NODES= 8
+
+1
+
+
+ #TBLN:      1
+ #METH: First Order Conditional Estimation with Interaction
+
+ ESTIMATION STEP OMITTED:                 NO
+ SHRINK INFO WITH EVALUATION (EVALSHRINK) NO
+ ANALYSIS TYPE:                           POPULATION
+ NUMBER OF SADDLE POINT RESET ITERATIONS:      0
+ GRADIENT METHOD USED:               NOSLOW
+ CONDITIONAL ESTIMATES USED:              YES
+ CENTERED ETA:                            NO
+ EPS-ETA INTERACTION:                     YES
+ LAPLACIAN OBJ. FUNC.:                    NO
+ NO. OF FUNCT. EVALS. ALLOWED:            9999
+ NO. OF SIG. FIGURES REQUIRED:            3
+ INTERMEDIATE PRINTOUT:                   YES
+ ESTIMATE OUTPUT TO MSF:                  NO
+ ABORT WITH PRED EXIT CODE 1:             NO
+ IND. OBJ. FUNC. VALUES SORTED:           NO
+ NUMERICAL DERIVATIVE
+       FILE REQUEST (NUMDER):               NONE
+ MAP (ETAHAT) ESTIMATION METHOD (OPTMAP):   0
+ ETA HESSIAN EVALUATION METHOD (ETADER):    0
+ INITIAL ETA FOR MAP ESTIMATION (MCETA):    0
+ SIGDIGITS FOR MAP ESTIMATION (SIGLO):      100
+ GRADIENT SIGDIGITS OF
+       FIXED EFFECTS PARAMETERS (SIGL):     100
+ NOPRIOR SETTING (NOPRIOR):                 0
+ NOCOV SETTING (NOCOV):                     OFF
+ DERCONT SETTING (DERCONT):                 OFF
+ FINAL ETA RE-EVALUATION (FNLETA):          1
+ EXCLUDE NON-INFLUENTIAL (NON-INFL.) ETAS
+       IN SHRINKAGE (ETASTYPE):             NO
+ NON-INFL. ETA CORRECTION (NONINFETA):      0
+ RAW OUTPUT FILE (FILE): psn.ext
+ EXCLUDE TITLE (NOTITLE):                   NO
+ EXCLUDE COLUMN LABELS (NOLABEL):           NO
+ FORMAT FOR ADDITIONAL FILES (FORMAT):      S1PE12.5
+ PARAMETER ORDER FOR OUTPUTS (ORDER):       TSOL
+ KNUTHSUMOFF:                               0
+ INCLUDE LNTWOPI:                           NO
+ INCLUDE CONSTANT TERM TO PRIOR (PRIORC):   NO
+ INCLUDE CONSTANT TERM TO OMEGA (ETA) (OLNTWOPI):NO
+ ADDITIONAL CONVERGENCE TEST (CTYPE=4)?:    NO
+ EM OR BAYESIAN METHOD USED:                 NONE
+
+
+ THE FOLLOWING LABELS ARE EQUIVALENT
+ PRED=PREDI
+ RES=RESI
+ WRES=WRESI
+ IWRS=IWRESI
+ IPRD=IPREDI
+ IRS=IRESI
+
+ MONITORING OF SEARCH:
+
+
+0ITERATION NO.:    0    OBJECTIVE VALUE:   4092.36725388946        NO. OF FUNC. EVALS.:  12
+ CUMULATIVE NO. OF FUNC. EVALS.:       12
+ NPARAMETR:  7.5141E-02  7.3944E+00  2.7942E-01  7.1162E-01  9.8489E+00  6.3039E-01  9.6855E-01  1.1374E+00  4.5352E-02  2.2550E-02
+             2.4644E-02  6.5659E-01  5.1862E-02  1.0352E-02  1.0342E-02
+ PARAMETER:  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01
+             1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01
+ GRADIENT:   1.0401E-01  5.9655E+00  3.4850E+00  8.6344E+00  9.3324E-01  3.1695E+00  1.3220E+01  1.2034E+00 -8.2713E-04 -8.2698E-05
+             2.3719E-04  1.8268E-03  4.8535E-04  1.1515E-01  1.1964E-01
+
+0ITERATION NO.:    2    OBJECTIVE VALUE:   4092.36725388946        NO. OF FUNC. EVALS.:  70
+ CUMULATIVE NO. OF FUNC. EVALS.:       82
+ NPARAMETR:  7.5141E-02  7.3944E+00  2.7942E-01  7.1162E-01  9.8489E+00  6.3039E-01  9.6855E-01  1.1374E+00  4.5352E-02  2.2550E-02
+             2.4644E-02  6.5659E-01  5.1862E-02  1.0352E-02  1.0342E-02
+ PARAMETER:  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01
+             1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01
+ GRADIENT:  -1.0352E-03  1.8962E-02 -3.9323E-03  1.4305E-02 -1.2888E-02 -8.0081E-04 -1.0197E-02 -3.5828E-04  1.6513E-03  1.7704E-03
+            -1.8653E-04  1.9002E-03  5.4054E-04 -4.7062E-04  1.1580E-04
+
+ #TERM:
+0MINIMIZATION SUCCESSFUL
+ HOWEVER, PROBLEMS OCCURRED WITH THE MINIMIZATION.
+ REGARD THE RESULTS OF THE ESTIMATION STEP CAREFULLY, AND ACCEPT THEM ONLY
+ AFTER CHECKING THAT THE COVARIANCE STEP PRODUCES REASONABLE OUTPUT.
+ NO. OF FUNCTION EVALUATIONS USED:       82
+ NO. OF SIG. DIGITS IN FINAL EST.:  3.8
+
+ ETABAR IS THE ARITHMETIC MEAN OF THE ETA-ESTIMATES,
+ AND THE P-VALUE IS GIVEN FOR THE NULL HYPOTHESIS THAT THE TRUE MEAN IS 0.
+
+ ETABAR:        -4.0959E-03  7.6896E-04 -5.1456E-03  3.9391E-03 -2.7904E-03
+ SE:             2.0316E-02  1.4941E-02  1.2797E-02  8.8685E-02  2.2216E-02
+ N:                      80          80          80          80          80
+
+ P VAL.:         8.4022E-01  9.5895E-01  6.8762E-01  9.6457E-01  9.0005E-01
+
+ ETASHRINKSD(%)  1.4651E+01  1.1006E+01  2.7013E+01  2.1066E+00  1.2737E+01
+ ETASHRINKVR(%)  2.7155E+01  2.0801E+01  4.6729E+01  4.1689E+00  2.3851E+01
+ EBVSHRINKSD(%)  1.4436E+01  1.0939E+01  2.7222E+01  1.9901E+00  1.2662E+01
+ EBVSHRINKVR(%)  2.6789E+01  2.0681E+01  4.7034E+01  3.9406E+00  2.3722E+01
+ RELATIVEINF(%)  6.0239E+01  6.4334E+01  4.4751E+01  9.1324E+01  6.1756E+01
+ EPSSHRINKSD(%)  1.3087E+01  1.1183E+01  3.2172E+01
+ EPSSHRINKVR(%)  2.4461E+01  2.1116E+01  5.3994E+01
+
+  
+ TOTAL DATA POINTS NORMALLY DISTRIBUTED (N):         1256
+ N*LOG(2PI) CONSTANT TO OBJECTIVE FUNCTION:    2308.3735954101376     
+ OBJECTIVE FUNCTION VALUE WITHOUT CONSTANT:    4092.3672538894639     
+ OBJECTIVE FUNCTION VALUE WITH CONSTANT:       6400.7408492996019     
+ REPORTED OBJECTIVE FUNCTION DOES NOT CONTAIN CONSTANT
+  
+ TOTAL EFFECTIVE ETAS (NIND*NETA):                           400
+  
+ #TERE:
+ Elapsed estimation  time in seconds:   275.51
+ Elapsed covariance  time in seconds:  1298.09
+ Elapsed postprocess time in seconds:     8.87
+1
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ ************************************************************************************************************************
+ ********************                                                                                ********************
+ ********************               FIRST ORDER CONDITIONAL ESTIMATION WITH INTERACTION              ********************
+ #OBJT:**************                       MINIMUM VALUE OF OBJECTIVE FUNCTION                      ********************
+ ********************                                                                                ********************
+ ************************************************************************************************************************
+ 
+
+
+
+
+
+ #OBJV:********************************************          4092.367       *********************************************
+1
+ ************************************************************************************************************************
+ ********************                                                                                ********************
+ ********************               FIRST ORDER CONDITIONAL ESTIMATION WITH INTERACTION              ********************
+ ********************                             FINAL PARAMETER ESTIMATE                           ********************
+ ********************                                                                                ********************
+ ************************************************************************************************************************
+ 
+
+
+ THETA - VECTOR OF FIXED EFFECTS PARAMETERS   *********
+
+
+         TH 1      TH 2      TH 3      TH 4      TH 5      TH 6      TH 7      TH 8     
+ 
+         7.51E-02  7.39E+00  2.79E-01  7.12E-01  9.85E+00  6.30E-01  9.69E-01  1.14E+00
+ 
+
+
+ OMEGA - COV MATRIX FOR RANDOM EFFECTS - ETAS  ********
+
+
+         ETA1      ETA2      ETA3      ETA4      ETA5     
+ 
+ ETA1
++        4.54E-02
+ 
+ ETA2
++        0.00E+00  2.26E-02
+ 
+ ETA3
++        0.00E+00  0.00E+00  2.46E-02
+ 
+ ETA4
++        0.00E+00  0.00E+00  0.00E+00  6.57E-01
+ 
+ ETA5
++        0.00E+00  0.00E+00  0.00E+00  0.00E+00  5.19E-02
+ 
+
+
+ SIGMA - COV MATRIX FOR RANDOM EFFECTS - EPSILONS  ****
+
+
+         EPS1      EPS2      EPS3     
+ 
+ EPS1
++        1.04E-02
+ 
+ EPS2
++        0.00E+00  1.03E-02
+ 
+ EPS3
++        0.00E+00  0.00E+00  4.00E-02
+ 
+1
+
+
+ OMEGA - CORR MATRIX FOR RANDOM EFFECTS - ETAS  *******
+
+
+         ETA1      ETA2      ETA3      ETA4      ETA5     
+ 
+ ETA1
++        2.13E-01
+ 
+ ETA2
++        0.00E+00  1.50E-01
+ 
+ ETA3
++        0.00E+00  0.00E+00  1.57E-01
+ 
+ ETA4
++        0.00E+00  0.00E+00  0.00E+00  8.10E-01
+ 
+ ETA5
++        0.00E+00  0.00E+00  0.00E+00  0.00E+00  2.28E-01
+ 
+
+
+ SIGMA - CORR MATRIX FOR RANDOM EFFECTS - EPSILONS  ***
+
+
+         EPS1      EPS2      EPS3     
+ 
+ EPS1
++        1.02E-01
+ 
+ EPS2
++        0.00E+00  1.02E-01
+ 
+ EPS3
++        0.00E+00  0.00E+00  2.00E-01
+ 
+1
+ ************************************************************************************************************************
+ ********************                                                                                ********************
+ ********************               FIRST ORDER CONDITIONAL ESTIMATION WITH INTERACTION              ********************
+ ********************                            STANDARD ERROR OF ESTIMATE                          ********************
+ ********************                                                                                ********************
+ ************************************************************************************************************************
+ 
+
+
+ THETA - VECTOR OF FIXED EFFECTS PARAMETERS   *********
+
+
+         TH 1      TH 2      TH 3      TH 4      TH 5      TH 6      TH 7      TH 8     
+ 
+         2.60E-02  4.17E-01  9.17E-03  1.75E-02  4.12E-01  3.45E-02  3.32E-02  1.81E-01
+ 
+
+
+ OMEGA - COV MATRIX FOR RANDOM EFFECTS - ETAS  ********
+
+
+         ETA1      ETA2      ETA3      ETA4      ETA5     
+ 
+ ETA1
++        9.90E-03
+ 
+ ETA2
++       .........  5.89E-03
+ 
+ ETA3
++       ......... .........  8.28E-03
+ 
+ ETA4
++       ......... ......... .........  8.95E-02
+ 
+ ETA5
++       ......... ......... ......... .........  1.18E-02
+ 
+
+
+ SIGMA - COV MATRIX FOR RANDOM EFFECTS - EPSILONS  ****
+
+
+         EPS1      EPS2      EPS3     
+ 
+ EPS1
++        6.83E-04
+ 
+ EPS2
++       .........  7.45E-04
+ 
+ EPS3
++       ......... ......... .........
+ 
+1
+
+
+ OMEGA - CORR MATRIX FOR RANDOM EFFECTS - ETAS  *******
+
+
+         ETA1      ETA2      ETA3      ETA4      ETA5     
+ 
+ ETA1
++        2.33E-02
+ 
+ ETA2
++       .........  1.96E-02
+ 
+ ETA3
++       ......... .........  2.64E-02
+ 
+ ETA4
++       ......... ......... .........  5.52E-02
+ 
+ ETA5
++       ......... ......... ......... .........  2.60E-02
+ 
+
+
+ SIGMA - CORR MATRIX FOR RANDOM EFFECTS - EPSILONS  ***
+
+
+         EPS1      EPS2      EPS3     
+ 
+ EPS1
++        3.36E-03
+ 
+ EPS2
++       .........  3.66E-03
+ 
+ EPS3
++       ......... ......... .........
+ 
+1
+ ************************************************************************************************************************
+ ********************                                                                                ********************
+ ********************               FIRST ORDER CONDITIONAL ESTIMATION WITH INTERACTION              ********************
+ ********************                          COVARIANCE MATRIX OF ESTIMATE                         ********************
+ ********************                                                                                ********************
+ ************************************************************************************************************************
+ 
+
+            TH 1      TH 2      TH 3      TH 4      TH 5      TH 6      TH 7      TH 8      OM11      OM12      OM13      OM14  
+             OM15      OM22      OM23      OM24      OM25      OM33      OM34      OM35      OM44      OM45      OM55      SG11  
+            SG12      SG13      SG22      SG23      SG33  
+ 
+ TH 1
++        6.76E-04
+ 
+ TH 2
++        9.36E-03  1.74E-01
+ 
+ TH 3
++       -6.55E-06  9.97E-04  8.42E-05
+ 
+ TH 4
++       -3.24E-05  4.35E-04  4.40E-05  3.05E-04
+ 
+ TH 5
++       -3.38E-03 -1.51E-02  2.36E-03  5.62E-03  1.70E-01
+ 
+ TH 6
++       -6.34E-04 -9.49E-03  2.59E-05  2.20E-04  6.50E-03  1.19E-03
+ 
+ TH 7
++        4.06E-04  5.85E-03 -6.71E-05 -1.20E-04 -5.08E-03 -4.54E-04  1.10E-03
+ 
+ TH 8
++        3.11E-03  4.51E-02 -4.63E-04 -6.48E-04 -3.27E-02 -4.10E-03  2.03E-03  3.26E-02
+ 
+ OM11
++        1.26E-04  1.49E-03 -2.70E-05 -5.30E-05 -1.80E-03 -1.76E-04  1.00E-04  9.17E-04  9.81E-05
+ 
+ OM12
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+ 
+ OM13
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+ 
+ OM14
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+ 
+ OM15
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         .........
+ 
+ OM22
++       -4.96E-05 -7.72E-04  2.25E-07 -1.11E-05  3.59E-04  5.39E-05 -2.82E-05 -3.21E-04 -7.96E-06 ......... ......... .........
+         .........  3.46E-05
+ 
+ OM23
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         ......... ......... .........
+ 
+ OM24
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         ......... ......... ......... .........
+ 
+ OM25
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         ......... ......... ......... ......... .........
+ 
+ OM33
++       -5.37E-05 -7.24E-04 -3.67E-06 -6.03E-06  5.49E-04  4.66E-05 -6.27E-05 -2.10E-04 -1.04E-05 ......... ......... .........
+         .........  3.67E-05 ......... ......... .........  6.86E-05
+ 
+ OM34
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         ......... ......... ......... ......... ......... ......... .........
+ 
+1
+
+            TH 1      TH 2      TH 3      TH 4      TH 5      TH 6      TH 7      TH 8      OM11      OM12      OM13      OM14  
+             OM15      OM22      OM23      OM24      OM25      OM33      OM34      OM35      OM44      OM45      OM55      SG11  
+            SG12      SG13      SG22      SG23      SG33  
+ 
+ OM35
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         ......... ......... ......... ......... ......... ......... ......... .........
+ 
+ OM44
++        7.54E-04  1.12E-02  6.38E-05  2.37E-04 -2.74E-03 -2.81E-04 -4.13E-05  7.83E-05  2.61E-04 ......... ......... .........
+         ......... -1.18E-05 ......... ......... ......... -1.12E-04 ......... .........  8.01E-03
+ 
+ OM45
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+ 
+ OM55
++        6.07E-05  1.07E-03 -8.89E-06  6.23E-07 -8.12E-04 -9.14E-05  1.12E-04  5.99E-04  6.21E-06 ......... ......... .........
+         ......... -1.88E-05 ......... ......... ......... -2.36E-05 ......... ......... -1.68E-04 .........  1.40E-04
+ 
+ SG11
++       -5.93E-06 -8.37E-05 -1.13E-06 -1.40E-06 -4.54E-05  6.23E-06  6.68E-07 -1.66E-05 -3.59E-07 ......... ......... .........
+         ......... -2.62E-07 ......... ......... ......... -7.32E-07 ......... ......... -5.16E-06 ......... -1.20E-08  4.67E-07
+ 
+ SG12
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+        .........
+ 
+ SG13
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+        ......... .........
+ 
+ SG22
++        5.18E-06  3.11E-05 -8.46E-07  5.59E-07 -5.62E-05 -1.05E-06  5.24E-06  6.23E-06  1.79E-07 ......... ......... .........
+         ......... -1.14E-06 ......... ......... ......... -2.30E-06 ......... .........  1.01E-05 ......... -1.40E-07  8.58E-09
+        ......... .........  5.55E-07
+ 
+ SG23
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+        ......... ......... ......... .........
+ 
+ SG33
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+        ......... ......... ......... ......... .........
+ 
+1
+ ************************************************************************************************************************
+ ********************                                                                                ********************
+ ********************               FIRST ORDER CONDITIONAL ESTIMATION WITH INTERACTION              ********************
+ ********************                          CORRELATION MATRIX OF ESTIMATE                        ********************
+ ********************                                                                                ********************
+ ************************************************************************************************************************
+ 
+
+            TH 1      TH 2      TH 3      TH 4      TH 5      TH 6      TH 7      TH 8      OM11      OM12      OM13      OM14  
+             OM15      OM22      OM23      OM24      OM25      OM33      OM34      OM35      OM44      OM45      OM55      SG11  
+            SG12      SG13      SG22      SG23      SG33  
+ 
+ TH 1
++        2.60E-02
+ 
+ TH 2
++        8.63E-01  4.17E-01
+ 
+ TH 3
++       -2.75E-02  2.61E-01  9.17E-03
+ 
+ TH 4
++       -7.14E-02  5.97E-02  2.75E-01  1.75E-02
+ 
+ TH 5
++       -3.15E-01 -8.77E-02  6.26E-01  7.81E-01  4.12E-01
+ 
+ TH 6
++       -7.07E-01 -6.59E-01  8.18E-02  3.65E-01  4.58E-01  3.45E-02
+ 
+ TH 7
++        4.70E-01  4.23E-01 -2.20E-01 -2.07E-01 -3.71E-01 -3.96E-01  3.32E-02
+ 
+ TH 8
++        6.62E-01  5.99E-01 -2.79E-01 -2.05E-01 -4.40E-01 -6.58E-01  3.38E-01  1.81E-01
+ 
+ OM11
++        4.88E-01  3.61E-01 -2.97E-01 -3.07E-01 -4.41E-01 -5.16E-01  3.05E-01  5.12E-01  9.90E-03
+ 
+ OM12
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+ 
+ OM13
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+ 
+ OM14
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+ 
+ OM15
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         .........
+ 
+ OM22
++       -3.24E-01 -3.14E-01  4.17E-03 -1.08E-01  1.48E-01  2.66E-01 -1.44E-01 -3.02E-01 -1.37E-01 ......... ......... .........
+         .........  5.89E-03
+ 
+ OM23
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         ......... ......... .........
+ 
+ OM24
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         ......... ......... ......... .........
+ 
+ OM25
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         ......... ......... ......... ......... .........
+ 
+ OM33
++       -2.49E-01 -2.10E-01 -4.83E-02 -4.17E-02  1.61E-01  1.63E-01 -2.28E-01 -1.40E-01 -1.27E-01 ......... ......... .........
+         .........  7.54E-01 ......... ......... .........  8.28E-03
+ 
+ OM34
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         ......... ......... ......... ......... ......... ......... .........
+ 
+1
+
+            TH 1      TH 2      TH 3      TH 4      TH 5      TH 6      TH 7      TH 8      OM11      OM12      OM13      OM14  
+             OM15      OM22      OM23      OM24      OM25      OM33      OM34      OM35      OM44      OM45      OM55      SG11  
+            SG12      SG13      SG22      SG23      SG33  
+ 
+ OM35
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         ......... ......... ......... ......... ......... ......... ......... .........
+ 
+ OM44
++        3.24E-01  2.99E-01  7.77E-02  1.51E-01 -7.43E-02 -9.10E-02 -1.39E-02  4.85E-03  2.94E-01 ......... ......... .........
+         ......... -2.24E-02 ......... ......... ......... -1.51E-01 ......... .........  8.95E-02
+ 
+ OM45
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+ 
+ OM55
++        1.97E-01  2.17E-01 -8.19E-02  3.02E-03 -1.67E-01 -2.24E-01  2.86E-01  2.80E-01  5.30E-02 ......... ......... .........
+         ......... -2.70E-01 ......... ......... ......... -2.41E-01 ......... ......... -1.58E-01 .........  1.18E-02
+ 
+ SG11
++       -3.34E-01 -2.94E-01 -1.80E-01 -1.18E-01 -1.61E-01  2.64E-01  2.95E-02 -1.35E-01 -5.30E-02 ......... ......... .........
+         ......... -6.52E-02 ......... ......... ......... -1.29E-01 ......... ......... -8.44E-02 ......... -1.49E-03  6.83E-04
+ 
+ SG12
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+        .........
+ 
+ SG13
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+        ......... .........
+ 
+ SG22
++        2.67E-01  1.00E-01 -1.24E-01  4.30E-02 -1.83E-01 -4.08E-02  2.12E-01  4.63E-02  2.43E-02 ......... ......... .........
+         ......... -2.59E-01 ......... ......... ......... -3.73E-01 ......... .........  1.52E-01 ......... -1.59E-02  1.69E-02
+        ......... .........  7.45E-04
+ 
+ SG23
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+        ......... ......... ......... .........
+ 
+ SG33
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+        ......... ......... ......... ......... .........
+ 
+1
+ ************************************************************************************************************************
+ ********************                                                                                ********************
+ ********************               FIRST ORDER CONDITIONAL ESTIMATION WITH INTERACTION              ********************
+ ********************                      INVERSE COVARIANCE MATRIX OF ESTIMATE                     ********************
+ ********************                                                                                ********************
+ ************************************************************************************************************************
+ 
+
+            TH 1      TH 2      TH 3      TH 4      TH 5      TH 6      TH 7      TH 8      OM11      OM12      OM13      OM14  
+             OM15      OM22      OM23      OM24      OM25      OM33      OM34      OM35      OM44      OM45      OM55      SG11  
+            SG12      SG13      SG22      SG23      SG33  
+ 
+ TH 1
++        1.13E+04
+ 
+ TH 2
++       -4.91E+02  4.95E+01
+ 
+ TH 3
++        4.25E+03 -8.14E+02  5.67E+04
+ 
+ TH 4
++       -3.43E+02 -1.87E+02  2.42E+04  2.57E+04
+ 
+ TH 5
++        5.58E+01  3.67E+00 -1.45E+03 -1.23E+03  7.47E+01
+ 
+ TH 6
++        6.94E+02  7.38E+01  2.51E+02 -1.25E+03 -2.48E+01  2.71E+03
+ 
+ TH 7
++       -2.10E+02 -8.87E+01  1.88E+03  1.14E+01  1.88E+01 -5.88E+00  1.68E+03
+ 
+ TH 8
++       -1.04E+02 -1.98E+01  3.96E+02 -1.90E+02  1.28E+01  7.00E+01  8.88E+01  9.57E+01
+ 
+ OM11
++       -1.69E+03  5.49E+01  8.20E+03  5.70E+03 -2.59E+02  1.23E+03 -5.47E+02 -3.24E+02  2.04E+04
+ 
+ OM12
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+ 
+ OM13
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+ 
+ OM14
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+ 
+ OM15
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         .........
+ 
+ OM22
++       -3.18E+02  2.54E+02  3.77E+03  1.36E+04 -5.80E+02 -1.25E+03 -3.05E+03  5.38E+01  1.46E+03 ......... ......... .........
+         .........  9.10E+04
+ 
+ OM23
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         ......... ......... .........
+ 
+ OM24
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         ......... ......... ......... .........
+ 
+ OM25
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         ......... ......... ......... ......... .........
+ 
+ OM33
++        9.80E+02 -2.50E+02  9.37E+03 -5.37E+02 -3.99E+01  1.27E+02  2.00E+03 -2.91E+01  1.61E+03 ......... ......... .........
+         ......... -4.53E+04 ......... ......... .........  4.46E+04
+ 
+ OM34
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         ......... ......... ......... ......... ......... ......... .........
+ 
+1
+
+            TH 1      TH 2      TH 3      TH 4      TH 5      TH 6      TH 7      TH 8      OM11      OM12      OM13      OM14  
+             OM15      OM22      OM23      OM24      OM25      OM33      OM34      OM35      OM44      OM45      OM55      SG11  
+            SG12      SG13      SG22      SG23      SG33  
+ 
+ OM35
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         ......... ......... ......... ......... ......... ......... ......... .........
+ 
+ OM44
++       -1.73E+02 -1.61E+01 -1.07E+03 -1.33E+03  7.17E+01 -8.55E+01  1.74E+02  5.30E+01 -8.66E+02 ......... ......... .........
+         ......... -1.53E+03 ......... ......... .........  6.84E+02 ......... .........  2.75E+02
+ 
+ OM45
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+ 
+ OM55
++        4.81E+02 -1.89E+01 -3.18E+03 -4.30E+03  2.24E+02  1.74E+02 -5.78E+02 -5.65E+01  4.89E+02 ......... ......... .........
+         ......... -9.21E+02 ......... ......... .........  2.71E+03 ......... .........  4.09E+02 .........  9.84E+03
+ 
+ SG11
++        5.62E+04 -1.54E+03 -3.51E+03 -1.44E+04  2.34E+03 -1.75E+04 -8.30E+03 -5.96E+02 -1.80E+04 ......... ......... .........
+         .........  2.28E+04 ......... ......... .........  3.11E+04 ......... .........  6.64E+02 .........  8.69E+03  3.04E+06
+ 
+ SG12
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+        .........
+ 
+ SG13
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+        ......... .........
+ 
+ SG22
++       -5.43E+04  2.11E+03 -3.84E+04 -5.31E+04  2.94E+03 -7.66E+03 -6.13E+03  1.52E+03  2.36E+04 ......... ......... .........
+         ......... -2.64E+04 ......... ......... .........  7.64E+04 ......... .........  2.15E+03 .........  2.92E+04 -1.61E+04
+        ......... .........  2.73E+06
+ 
+ SG23
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+        ......... ......... ......... .........
+ 
+ SG33
++       ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+         ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... ......... .........
+        ......... ......... ......... ......... .........
+ 
+1
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ ************************************************************************************************************************
+ ********************                                                                                ********************
+ ********************               FIRST ORDER CONDITIONAL ESTIMATION WITH INTERACTION              ********************
+ ********************                      EIGENVALUES OF COR MATRIX OF ESTIMATE                     ********************
+ ********************                                                                                ********************
+ ************************************************************************************************************************
+ 
+
+             1         2         3         4         5         6         7         8         9        10        11        12
+             13        14        15
+ 
+         4.25E-02  6.94E-02  1.58E-01  2.05E-01  2.52E-01  4.17E-01  5.22E-01  6.56E-01  8.02E-01  8.45E-01  9.24E-01  1.33E+00
+          1.84E+00  2.34E+00  4.60E+00
+ 
+ Elapsed finaloutput time in seconds:     0.27
+ #CPUT: Total CPU Time in Seconds,     5836.375
+Stop Time: 
+01-12-26 
+00:09
