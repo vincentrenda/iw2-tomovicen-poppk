@@ -1,6 +1,6 @@
-;; 1. Based on: run12
-;; 2. Description: Run 13 - Run 12 + urine
-$PROBLEM Run 13 - Run 12 + urine
+;; 1. Based on: run13
+;; 2. Description: Run 14 - Run 13 + IIV on FPE
+$PROBLEM Run 14 - Run 13 + IIV on FPE
 
 ; Columns read by position (names can differ from the CSV header)
 $INPUT ID TIME AMT ADDL II EVID MDV CMT DV FLAG BLQ LOQ BW AGE ALB CREAT EGFR CYP ETHN
@@ -36,7 +36,8 @@ $PK
   KA   = TVKA * EXP(ETA(3))   ; IIV on KA
   CLM  = TVCLM * EXP(ETA(4))  ; IIV on CLM: without it, the metabolite-specific between-patient variability would go into the residual error
   VM   = TVVM
-  FPE  = TVFPE
+  LGFPE = LOG(TVFPE/(1-TVFPE)) + ETA(5)   ; logit scale: IIV keeps FPE between 0 and 1
+  FPE   = EXP(LGFPE)/(1+EXP(LGFPE))       ; back-transformation to a fraction
   CLR  = TVCLR
 
   K12 = KA*(1-FPE)          ; depot (1) -> central (2), absorption (1/h): inherits ETA(3) through KA
@@ -73,40 +74,38 @@ $ERROR
   IRES  = DV - IPRED
   IWRES = IRES / W                         ; standardised (SD ~ 1)
 
-; Initial estimates: run12 apparent values, rescaled for FPE = 0.3
-; run12: CL/(1-FPE) ~ 3.4 L/h and V/(1-FPE) ~ 16 L describe the parent profile
-; CLR ~ 1.15 L/h: amount of parent in urine / parent AUC over the same period (median of the patients, from the data)
-; FPE cannot exceed ~0.66: above that, too little parent reaches the blood to explain the urine amounts. Start at 0.3
+; Initial estimates: final estimates of run13 (see run13.mod for how the first initial values were derived)
 $THETA
-(0, 1.2)      ; 1 CLNR (L/h): total CL = (1-0.3)*3.4 = 2.4 L/h, minus CLR 1.15
-(0, 11)       ; 2 V/F (L): (1-0.3)*16 = 11 L
-(0, 0.198)    ; 3 KA (1/h): run12
-(0, 0.8)      ; 4 CLM (L/h): metabolite formed ~ Dose - Ae = 1000 - 340 = 660 ug per 24 h -> 27.5 ug/h / 34 ug/L
-(0, 9)        ; 5 VM (L): run12 metabolite half-life ~8 h -> k = 0.087 1/h -> VM = 0.8/0.087
-(0, 0.3, 1)   ; 6 FPE: fraction, must stay below 0.66 for CLNR >= 0
-(0, 1.15)     ; 7 CLR (L/h): from urine and parent AUC (data)
+(0, 0.94)      ; 1 CLNR (L/h): run13
+(0, 14.9)      ; 2 V/F (L): run13
+(0, 0.323)     ; 3 KA (1/h): run13
+(0, 0.753)     ; 4 CLM (L/h): run13
+(0, 7.97)      ; 5 VM (L): run13
+(0, 0.353, 1)  ; 6 FPE: typical value (fraction), run13
+(0, 0.822)     ; 7 CLR (L/h): run13
 
 $OMEGA
- 0.565  ; IIV CLNR (run12 IIV CL)
- 0.526  ; IIV V (run12)
- 0.120  ; IIV KA (run12)
- 0.077  ; IIV CLM (run12)
+ 2.06     ; IIV CLNR (run13)
+ 0.306    ; IIV V (run13)
+ 0.00401  ; IIV KA (run13; RSE 196 %, to be re-checked)
+ 0.0334   ; IIV CLM (run13)
+ 0.5      ; IIV FPE, on the logit scale (not a CV)
 
 $SIGMA
- 0.0108 ; proportional error, parent (run12)
- 0.0131 ; proportional error, metabolite (run12)
- 0.04   ; proportional error, urine (CV ~20 %, collection + assay)
+ 0.0116   ; proportional error, parent (run13)
+ 0.0173   ; proportional error, metabolite (run13)
+ 0.138    ; proportional error, urine (run13, CV ~37 %)
 
 $ESTIMATION METHOD=1 INTERACTION MAXEVAL=9999 SIGDIGITS=3 PRINT=5 NOABORT
 $COVARIANCE PRINT=E
 
 ; DV, PRED, RES and WRES are appended automatically by NONMEM at the end of sdtab
 $TABLE ID TIME MDV EVID CMT FLAG IPRED CWRES IWRES NPDE BLQ
-ONEHEADER NOPRINT FILE=sdtab13
-$TABLE ID CLNR V KA CLM VM FPE CLR ETA1 ETA2 ETA3 ETA4
-ONEHEADER NOPRINT FIRSTONLY NOAPPEND FILE=patab13
+ONEHEADER NOPRINT FILE=sdtab14
+$TABLE ID CLNR V KA CLM VM FPE CLR ETA1 ETA2 ETA3 ETA4 ETA5
+ONEHEADER NOPRINT FIRSTONLY NOAPPEND FILE=patab14
 $TABLE ID BW AGE ALB CREAT EGFR
-ONEHEADER NOPRINT FIRSTONLY NOAPPEND FILE=cotab13
+ONEHEADER NOPRINT FIRSTONLY NOAPPEND FILE=cotab14
 $TABLE ID CYP ETHN
-ONEHEADER NOPRINT FIRSTONLY NOAPPEND FILE=catab13
+ONEHEADER NOPRINT FIRSTONLY NOAPPEND FILE=catab14
 
