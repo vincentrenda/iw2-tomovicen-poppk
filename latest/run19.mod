@@ -1,6 +1,6 @@
-;; 1. Based on: run16
-;; 2. Description: Run 17 - Run 16 without IIV on CLNR
-$PROBLEM Run 17 - Run 16 without IIV on CLNR
+;; 1. Based on: run18
+;; 2. Description: Run 19 - Run 18 without IIV on KA
+$PROBLEM Run 19 - Run 18 without IIV on KA
 
 ; Columns read by position (names can differ from the CSV header)
 $INPUT ID TIME AMT ADDL II EVID MDV CMT DV FLAG BLQ LOQ BW AGE ALB CREAT EGFR CYP ETHN
@@ -35,16 +35,16 @@ $PK
   TVFPE  = THETA(6) ; first-pass effect, fraction of the absorbed dose converted to the metabolite during first pass (presystemic)
   TVCLR  = THETA(7) ; renal clearance of the parent
 
-  CLNR = TVCLNR * EXP(ETA(1)) ; no IIV on CLNR (omega fixed to 0, see $OMEGA): ETA(1) = 0 for all patients
+  CLNR = TVCLNR * EXP(ETA(1)) ; no IIV on CLNR (omega fixed to 0, see $OMEGA), ETA(1) = 0 for all patients
   V    = TVV  * EXP(ETA(2))
-  KA   = TVKA * EXP(ETA(3))   ; IIV on KA
+  KA   = TVKA * EXP(ETA(3))   ; no IIV on KA (omega fixed to 0, see $OMEGA), ETA(3) = 0 for all patients
   CLM  = TVCLM * EXP(ETA(4))  ; IIV on CLM: without it, the metabolite-specific between-patient variability would go into the residual error
-  VM   = TVVM
+  VM   = TVVM * EXP(ETA(7))   ; IIV on VM (added in run18, ETA(7) because ETA(1) to ETA(6) are already used)
   LGFPE = LOG(TVFPE/(1-TVFPE)) + ETA(5)   ; logit scale: IIV keeps FPE between 0 and 1
   FPE   = EXP(LGFPE)/(1+EXP(LGFPE))       ; back-transformation to a fraction
-  CLR  = TVCLR * EXP(ETA(6))  ; IIV on CLR (between-patient variability of renal excretion; eGFR to be tested at the SCM)
+  CLR  = TVCLR * EXP(ETA(6))  ; IIV on CLR (between-patient variability of renal excretion, eGFR to be tested at the SCM)
 
-  K12 = KA*(1-FPE)          ; depot (1) -> central (2), absorption (1/h): inherits ETA(3) through KA
+  K12 = KA*(1-FPE)          ; depot (1) -> central (2), absorption (1/h)
   K13 = FPE*KA              ; depot (1) -> metabolite (3)
   K23 = CLNR / V            ; central (2) -> metabolite (3): assumes all non-renal clearance forms the measured metabolite (fm = 1 for CLNR, not identifiable), so CLM and VM are apparent
   K24 = CLR / V             ; central (2) -> renal elimination (4)
@@ -78,41 +78,42 @@ $ERROR
   IRES  = DV - IPRED
   IWRES = IRES / W                         ; standardised (SD ~ 1)
 
-; Initial estimates: final estimates of run16
+; Initial estimates: final estimates of run18
 ; (see run13.mod for how the first initial values were derived)
 $THETA
-(0, 0.0696)    ; 1 CLNR (L/h), CYP2D6 AS 0.5 to 2: run16
-(0, 7.31)      ; 2 V/F (L): run16
-(0, 0.272)     ; 3 KA (1/h): run16
-(0, 0.707)     ; 4 CLM (L/h): run16
-(0, 9.66)      ; 5 VM (L): run16
-(0, 0.629, 1)  ; 6 FPE: typical value (fraction), run16
-(0, 0.979)     ; 7 CLR (L/h): run16
-(0, 1.12)      ; 8 CLNR (L/h), CYP2D6 AS 3: run16
+(0, 0.0756)    ; 1 CLNR (L/h), CYP2D6 AS 0.5 to 2: run18
+(0, 7.40)      ; 2 V/F (L): run18
+(0, 0.279)     ; 3 KA (1/h): run18
+(0, 0.712)     ; 4 CLM (L/h): run18
+(0, 9.85)      ; 5 VM (L): run18
+(0, 0.630, 1)  ; 6 FPE: typical value (fraction), run18
+(0, 0.969)     ; 7 CLR (L/h): run18
+(0, 1.14)      ; 8 CLNR (L/h), CYP2D6 AS 3: run18
 
 $OMEGA
- 0 FIX    ; IIV CLNR removed: omega -> 0 in run16 (5E-05, shrinkage 99 %) once the CYP2D6 groups were included; fixed to 0 to keep the ETA numbering
- 0.0421   ; IIV V (run16)
- 0.0176   ; IIV KA (run16)
- 0.0165   ; IIV CLM (run16)
- 0.651    ; IIV FPE, on the logit scale (not a CV) (run16)
- 0.0569   ; IIV CLR (run16)
+ 0 FIX    ; IIV CLNR removed (omega -> 0 in run16 once the CYP2D6 groups were included), fixed to 0 to keep the ETA numbering
+ 0.045    ; IIV V (run18)
+ 0 FIX    ; IIV KA removed (run18: omega 0.0007, RSE 829 %, shrinkage 86 %), fixed to 0 to keep the ETA numbering
+ 0.0225   ; IIV CLM (run18)
+ 0.657    ; IIV FPE, on the logit scale, not a CV (run18)
+ 0.0519   ; IIV CLR (run18)
+ 0.0244   ; IIV VM (run18)
 
 $SIGMA
- 0.0104   ; proportional error, parent (run16)
- 0.0116   ; proportional error, metabolite (run16)
- 0.04 FIX ; proportional error, urine: fixed (CV 20 %, assay + collection error); one urine sample per patient, so omega CLR and sigma urine cannot both be estimated
+ 0.0103   ; proportional error, parent (run18)
+ 0.0103   ; proportional error, metabolite (run18)
+ 0.04 FIX ; proportional error, urine, fixed (CV 20 %, assay + collection error, one urine sample per patient)
 
 $ESTIMATION METHOD=1 INTERACTION MAXEVAL=9999 SIGDIGITS=3 PRINT=5 NOABORT
 $COVARIANCE PRINT=E
 
 ; DV, PRED, RES and WRES are appended automatically by NONMEM at the end of sdtab
 $TABLE ID TIME MDV EVID CMT FLAG IPRED CWRES IWRES NPDE BLQ
-ONEHEADER NOPRINT FILE=sdtab17
-$TABLE ID CLNR V KA CLM VM FPE CLR ETA1 ETA2 ETA3 ETA4 ETA5 ETA6
-ONEHEADER NOPRINT FIRSTONLY NOAPPEND FILE=patab17
+ONEHEADER NOPRINT FILE=sdtab19
+$TABLE ID CLNR V KA CLM VM FPE CLR ETA1 ETA2 ETA3 ETA4 ETA5 ETA6 ETA7
+ONEHEADER NOPRINT FIRSTONLY NOAPPEND FILE=patab19
 $TABLE ID BW AGE ALB CREAT EGFR
-ONEHEADER NOPRINT FIRSTONLY NOAPPEND FILE=cotab17
+ONEHEADER NOPRINT FIRSTONLY NOAPPEND FILE=cotab19
 $TABLE ID CYP ETHN
-ONEHEADER NOPRINT FIRSTONLY NOAPPEND FILE=catab17
+ONEHEADER NOPRINT FIRSTONLY NOAPPEND FILE=catab19
 
