@@ -102,7 +102,7 @@ The big PsN working folders (`modelfit_dir`, `vpc_dir`, `scm_dir`, `bootstrap_di
 
 ## Run log
 
-**Current model (`latest/`):** run19 (parent + active metabolite + urine, ADVAN7; presystemic conversion of the absorbed dose to the metabolite (FPE, IIV on the logit scale); parent cleared renally (CLR, to urine, IIV; urine residual error fixed) and non-renally (CLNR, forming the metabolite; one value for CYP2D6 AS 0.5–2 and one for AS 3); IIV on V, CLM, VM, FPE and CLR (none on CLNR and KA); all data for BLQ; proportional error per analyte)
+**Current model (`latest/`):** run21 (parent + active metabolite + urine, ADVAN7; presystemic conversion of the absorbed dose to the metabolite (FPE, IIV on the logit scale); parent cleared renally (CLR, to urine, IIV; urine residual error fixed) and non-renally (CLNR, forming the metabolite; one value for CYP2D6 AS 0.5–2 and one for AS 3); no IIV on CLNR and KA; correlated IIV on V, CLM and VM (`$OMEGA BLOCK(3)`); independent IIV on FPE and CLR; all data for BLQ; proportional error per analyte)
 
 | Run | Based on | Description (one change per run) | OFV | ΔOFV | Notes / decision |
 |---|---|---|---|---|---|
@@ -126,6 +126,7 @@ The big PsN working folders (`modelfit_dir`, `vpc_dir`, `scm_dir`, `bootstrap_di
 | run18 | run17 | run17 + IIV on VM (exponential, ETA(7)) | 4092.354 | −19.03 vs run17 (nested, +1 parameter, critical value 3.84) | Minimization successful (3.5 sig. digits), covariance step successful, condition number ≈ 153. ω²(VM) 0.024 (CV ≈ 16 %, RSE 35 %, η-shrinkage 27 %); ω²(CLM) 0.023 (RSE 26 %). **ω²(KA) collapses to 0.0007 (RSE 829 %, η-shrinkage 86 %, vs 0.018 in run17)**: once VM varies between patients, the IIV on KA has nothing left to explain. **CLNR/F (AS 0.5–2) 0.076 L/h with RSE 71 % (8 % in run17)**, strongly correlated with V/F (r = 0.94) and FPE (r = −0.82) in the covariance matrix: to be re-checked once the IIV on KA is removed. Other estimates stable (CLR 0.969 L/h, FPE 0.630, V/F 7.40 L, KA 0.279 h⁻¹, CLM/F 0.712 L/h, VM/F 9.85 L, CLNR/F AS 3 1.14 L/h). GOF unchanged. ETA(CLM)–ETA(VM) correlation 0.63; both slightly related to body weight (r ≈ 0.28). **IIV on VM retained**; IIV on KA to be removed (run19) |
 | run19 | run18 | run18 without IIV on KA (ω² fixed to 0, ETA numbering kept) | 4092.367 | +0.01 vs run18 (one parameter less) | Minimization successful (3.8 sig. digits), "problems occurred" message without any parameter at a boundary; **covariance step successful**, condition number ≈ 91. CLNR/F 0.075 L/h for AS 0.5–2 (RSE 28 %, vs 71 % in run18) and 1.14 L/h for AS 3 (14 %); CLR 0.969 L/h (3 %); FPE 0.630 (5 %); V/F 7.39 L (5 %); KA 0.279 h⁻¹ (3 %); CLM/F 0.712 L/h (2 %); VM/F 9.85 L (4 %). Total parent clearance 1.04 L/h in AS 0.5–2 (93 % renal, half-life ≈ 4.9 h) and 2.11 L/h in AS 3 (46 % renal, half-life ≈ 2.4 h); metabolite half-life ≈ 9.6 h. ω²(V) 0.045 (RSE 22 %, η-shrinkage 15 %), ω²(CLM) 0.023 (26 %, 11 %), ω²(FPE) 0.657 on the logit scale (14 %, 2 %), ω²(CLR) 0.052 (23 %, 13 %), ω²(VM) 0.025 (32 %, 27 %); σ²(parent) 0.0104 (6 %), σ²(metabolite) 0.0103 (7 %), σ²(urine) 0.04 FIX. GOF unchanged (mean CWRES 0.01–0.04; median DV/IPRED 1.00 over the whole concentration range for parent and metabolite, 1.06 for urine). ETA correlations: CLM–VM 0.63, V–CLM 0.60, V–VM 0.53. **IIV on KA removed; new reference model** |
 | run20 | run19 | Clean-up of run19, same model: ETAs of CLNR and KA removed from the code instead of fixed to 0, ETAs renumbered (1 V, 2 CLM, 3 VM, 4 FPE, 5 CLR) so that V, CLM and VM are consecutive for a later `$OMEGA BLOCK`; started from the run19 estimates | 4092.367 | 0.000 vs run19 (identical model) | Control run: OFV and all estimates identical to run19 (6 significant digits), which confirms the renumbering. Minimization successful (3.8 sig. digits, same "problems occurred" message as run19), covariance step successful, condition number ≈ 108. Standard errors slightly different from run19 (e.g. RSE of CLNR/F for AS 0.5–2 35 % vs 28 %): numerical effect of the covariance step (finite differences scaled to the initial estimates), not a change of model. Estimation 5 min (2 iterations), covariance 22 min |
+| run21 | run20 | run20 + `$OMEGA BLOCK(3)` between ETA(V), ETA(CLM) and ETA(VM) | 3982.565 | −109.80 vs run20 (nested, +3 parameters, critical value 7.81) | Minimization successful (3.9 sig. digits), covariance step successful; condition number ≈ 1190 (just above 1000). Estimated correlations: V–CLM 0.74, V–VM 0.82, **CLM–VM 0.95**; ω²(V) 0.025 (RSE 26 %), ω²(CLM) 0.038 (21 %), ω²(VM) 0.051 (23 %), covariances RSE 22–25 %; ω²(FPE) 0.647 (14 %), ω²(CLR) 0.055 (19 %); η-shrinkage ≤ 12 % for all ETAs (VM 7 %, vs 27 % in run20). CLNR/F 0.070 L/h for AS 0.5–2 (RSE 32 %) and 0.93 L/h for AS 3 (18 %); CLR 0.970 L/h, FPE 0.638, V/F 7.27 L, KA 0.281 h⁻¹, CLM/F 0.716 L/h, VM/F 9.94 L (RSE ≤ 5 %). GOF very good for the three analytes (mean CWRES −0.00 to 0.05, SD 0.99; median DV/IPRED 1.00, 1.01 and 1.04; no trend with time after dose or concentration). The metabolite elimination rate constant CLM/VM is almost identical in all patients (CV 5 % vs 18–21 % for CLM and VM): V/F, CLM/F and VM/F vary together, consistent with between-patient variability in a common scaling factor of these apparent parameters (e.g. bioavailability or fraction converted). PRED still biased by CYP2D6 through FPE (SCM). **New reference model** |
 
 ---
 
@@ -147,6 +148,7 @@ The big PsN working folders (`modelfit_dir`, `vpc_dir`, `scm_dir`, `bootstrap_di
 | IIV on CLNR | Not included | run16: ω²(CLNR) → 0 (5E-05, η-shrinkage 99 %) once the two CYP2D6 groups were included; run17: same OFV with one parameter less, covariance step successful |
 | IIV on VM | Included (exponential) | run18: ΔOFV −19.0 for 1 parameter, ω² 0.024 (CV ≈ 16 %), η-shrinkage 27 % |
 | IIV on KA | Not included | Significant on the parent alone (run10: ΔOFV −5.24, η-shrinkage 52 %), but no longer supported once the variability of the metabolite was modelled: ω² 0.0007 with RSE 829 % in run18 (after adding IIV on VM); run19 without it gives the same OFV (+0.01) with one parameter less |
+| Correlations between random effects | `$OMEGA BLOCK(3)` between V, CLM and VM; FPE and CLR independent | run21: ΔOFV −109.8 for 3 parameters, correlations 0.74–0.95, all η-shrinkage ≤ 12 %. The CLM–VM correlation (0.95) explains the condition number of about 1190: a shared ETA for CLM and VM could simplify the model |
 
 ---
 
@@ -154,11 +156,10 @@ The big PsN working folders (`modelfit_dir`, `vpc_dir`, `scm_dir`, `bootstrap_di
 
 Planned model development (one change per run, see the run log above):
 
-1. **Clean-up run** (run20): remove ETA(1) (CLNR) and ETA(3) (KA) from the code and renumber the ETAs so that V, CLM and VM are consecutive. Control run: the OFV must be identical to run19.
-2. **Correlations between random effects** (`$OMEGA BLOCK`) between V, CLM and VM (ETA correlations 0.53–0.63 in run19).
-3. **BLQ (M3)**: sensitivity analysis with the M3 method on the final structural model.
-4. **Covariates (SCM)** on the final base model: CYP2D6 activity score on FPE; eGFR on CLR (no trend so far); body weight on CLM and VM (r ≈ 0.28).
-5. **Evaluation and use of the final model**: GOF, VPC/pcVPC, bootstrap, comparison with Phase 1 (IW1), exposure-response on tumour size and Phase 3 dosing discussion.
+1. **Optional simplification**: shared random effect for CLM and VM (correlation 0.95 in run21), to lower the condition number (≈ 1190).
+2. **BLQ (M3)**: sensitivity analysis with the M3 method on the final structural model.
+3. **Covariates (SCM)** on the final base model: CYP2D6 activity score on FPE (strong trend of ETA(FPE)); eGFR on CLR (no trend so far); body weight on V, CLM and VM (r 0.21–0.29).
+4. **Evaluation and use of the final model**: GOF, VPC/pcVPC, bootstrap, comparison with Phase 1 (IW1), exposure-response on tumour size and Phase 3 dosing discussion.
 
 ---
 
