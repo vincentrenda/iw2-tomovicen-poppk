@@ -14,6 +14,8 @@ Open the **[`latest/`](latest/)** folder. It always contains **only** the curren
 
 The full history of all runs is in [`runs/`](runs/), and the run log below tells you what each run changed.
 
+Short overview of the base model development (final base model, one paragraph per run, notes for reproducing the model in another software): [`report/IW2_base_model_run_summary.pdf`](report/IW2_base_model_run_summary.pdf).
+
 ---
 
 ## Repository structure
