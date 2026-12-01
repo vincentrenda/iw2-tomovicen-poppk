@@ -149,7 +149,7 @@ The big PsN working folders (`modelfit_dir`, `vpc_dir`, `scm_dir`, `bootstrap_di
 | IIV on CLNR | Not included | run16: ω²(CLNR) → 0 (5E-05, η-shrinkage 99 %) once the two CYP2D6 groups were included; run17: same OFV with one parameter less, covariance step successful |
 | IIV on VM | Included (exponential) | run18: ΔOFV −19.0 for 1 parameter, ω² 0.024 (CV ≈ 16 %), η-shrinkage 27 % |
 | IIV on KA | Not included | Significant on the parent alone (run10: ΔOFV −5.24, η-shrinkage 52 %), but no longer supported once the variability of the metabolite was modelled: ω² 0.0007 with RSE 829 % in run18 (after adding IIV on VM); run19 without it gives the same OFV (+0.01) with one parameter less |
-| Correlations between random effects | `$OMEGA BLOCK(3)` between V, CLM and VM; FPE and CLR independent | run21: ΔOFV −109.8 for 3 parameters, correlations 0.74–0.95, all η-shrinkage ≤ 12 %. The CLM–VM correlation (0.95) explains the condition number of about 1190 (covariance step successful). A shared ETA for CLM and VM was rejected (run22: ΔOFV +11.2 for 3 parameters less, although its condition number was 94)|
+| Correlations between random effects | `$OMEGA BLOCK(3)` between V, CLM and VM; FPE and CLR independent | run21: ΔOFV −109.8 for 3 parameters, correlations 0.74–0.95, all η-shrinkage ≤ 12 %. The CLM–VM correlation (0.95) explains the condition number of about 1190 (covariance step successful). A shared ETA for CLM and VM was rejected (run22: ΔOFV +11.2 for 3 parameters less, although its condition number was 94); run22 kept as a fallback if the SCM or bootstrap runs become unstable|
 
 ---
 
