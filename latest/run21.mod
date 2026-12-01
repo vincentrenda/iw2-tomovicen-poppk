@@ -94,10 +94,10 @@ $THETA
 
 ; IIV of V, CLM and VM correlated (run20 EBE correlations: V-CLM 0.60, V-VM 0.53, CLM-VM 0.63)
 ; Lower triangle, row by row. Initial covariance = r x sqrt(omega2_a x omega2_b)
-$OMEGA BLOCK(3) ; cov = r × √(ω²a × ω²b)
+$OMEGA BLOCK(3) ; cov = r x sqrt(omega2_a x omega2_b)
  0.0453518                    ; ETA(1) IIV V (run20)
- 0.0192 0.0225501             ; ETA(2) cov V-CLM (r 0.60), IIV CLM (run20), cov CLM–VM : 0.63 × √(0.0226 × 0.0246) = 0.0149
- 0.0177 0.0149 0.0246441      ; ETA(3) cov V-VM (r 0.53), cov CLM-VM (r 0.63), IIV VM (run20), cov V–CLM : 0.60 × √(0.0454 × 0.0226) = 0.0192, cov V–VM : 0.53 × √(0.0454 × 0.0246) = 0.0177
+ 0.0192 0.0225501             ; ETA(2) cov V-CLM = 0.60 x sqrt(0.0454 x 0.0226) = 0.0192, IIV CLM (run20)
+ 0.0177 0.0149 0.0246441      ; ETA(3) cov V-VM = 0.53 x sqrt(0.0454 x 0.0246) = 0.0177, cov CLM-VM = 0.63 x sqrt(0.0226 x 0.0246) = 0.0149, IIV VM (run20)
 
 $OMEGA
  0.656592    ; ETA(4) IIV FPE, on the logit scale, not a CV (run20)
