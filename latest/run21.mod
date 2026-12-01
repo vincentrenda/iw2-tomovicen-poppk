@@ -1,6 +1,6 @@
-;; 1. Based on: run18
-;; 2. Description: Run 19 - Run 18 without IIV on KA
-$PROBLEM Run 19 - Run 18 without IIV on KA
+;; 1. Based on: run20
+;; 2. Description: Run 21 - Run 20 + OMEGA BLOCK(3) between V, CLM and VM
+$PROBLEM Run 21 - Run 20 + OMEGA BLOCK(3) between V, CLM and VM
 
 ; Columns read by position (names can differ from the CSV header)
 $INPUT ID TIME AMT ADDL II EVID MDV CMT DV FLAG BLQ LOQ BW AGE ALB CREAT EGFR CYP ETHN
@@ -35,14 +35,16 @@ $PK
   TVFPE  = THETA(6) ; first-pass effect, fraction of the absorbed dose converted to the metabolite during first pass (presystemic)
   TVCLR  = THETA(7) ; renal clearance of the parent
 
-  CLNR = TVCLNR * EXP(ETA(1)) ; no IIV on CLNR (omega fixed to 0, see $OMEGA), ETA(1) = 0 for all patients
-  V    = TVV  * EXP(ETA(2))
-  KA   = TVKA * EXP(ETA(3))   ; no IIV on KA (omega fixed to 0, see $OMEGA), ETA(3) = 0 for all patients
-  CLM  = TVCLM * EXP(ETA(4))  ; IIV on CLM: without it, the metabolite-specific between-patient variability would go into the residual error
-  VM   = TVVM * EXP(ETA(7))   ; IIV on VM (added in run18, ETA(7) because ETA(1) to ETA(6) are already used)
-  LGFPE = LOG(TVFPE/(1-TVFPE)) + ETA(5)   ; logit scale: IIV keeps FPE between 0 and 1
+  ; IIV structure (clean-up of run19, same model): no IIV on CLNR (run16-17) and KA (run18-19).
+  ; ETAs renumbered in run20 so that V, CLM and VM are consecutive: their ETAs are correlated in the $OMEGA BLOCK(3) (run21)
+  CLNR = TVCLNR               ; no IIV (all variability explained by the CYP2D6 groups, run16-17)
+  KA   = TVKA                 ; no IIV (omega -> 0 once IIV on VM was added, run18-19)
+  V    = TVV   * EXP(ETA(1))  ; IIV on V
+  CLM  = TVCLM * EXP(ETA(2))  ; IIV on CLM: without it, the metabolite-specific between-patient variability would go into the residual error
+  VM   = TVVM  * EXP(ETA(3))  ; IIV on VM (run18)
+  LGFPE = LOG(TVFPE/(1-TVFPE)) + ETA(4)   ; logit scale: IIV keeps FPE between 0 and 1
   FPE   = EXP(LGFPE)/(1+EXP(LGFPE))       ; back-transformation to a fraction
-  CLR  = TVCLR * EXP(ETA(6))  ; IIV on CLR (between-patient variability of renal excretion, eGFR to be tested at the SCM)
+  CLR  = TVCLR * EXP(ETA(5))  ; IIV on CLR (between-patient variability of renal excretion, eGFR to be tested at the SCM)
 
   K12 = KA*(1-FPE)          ; depot (1) -> central (2), absorption (1/h)
   K13 = FPE*KA              ; depot (1) -> metabolite (3)
@@ -78,42 +80,44 @@ $ERROR
   IRES  = DV - IPRED
   IWRES = IRES / W                         ; standardised (SD ~ 1)
 
-; Initial estimates: final estimates of run18
+; Initial estimates: final estimates of run20 (identical to run19)
 ; (see run13.mod for how the first initial values were derived)
 $THETA
-(0, 0.0756)    ; 1 CLNR (L/h), CYP2D6 AS 0.5 to 2: run18
-(0, 7.40)      ; 2 V/F (L): run18
-(0, 0.279)     ; 3 KA (1/h): run18
-(0, 0.712)     ; 4 CLM (L/h): run18
-(0, 9.85)      ; 5 VM (L): run18
-(0, 0.630, 1)  ; 6 FPE: typical value (fraction), run18
-(0, 0.969)     ; 7 CLR (L/h): run18
-(0, 1.14)      ; 8 CLNR (L/h), CYP2D6 AS 3: run18
+(0, 0.0751408)    ; 1 CLNR (L/h), CYP2D6 AS 0.5 to 2: run20
+(0, 7.39439)      ; 2 V/F (L): run20
+(0, 0.279419)     ; 3 KA (1/h): run20
+(0, 0.711623)     ; 4 CLM (L/h): run20
+(0, 9.84887)      ; 5 VM (L): run20
+(0, 0.63039, 1)   ; 6 FPE: typical value (fraction), run20
+(0, 0.968552)     ; 7 CLR (L/h): run20
+(0, 1.13736)      ; 8 CLNR (L/h), CYP2D6 AS 3: run20
+
+; IIV of V, CLM and VM correlated (run20 EBE correlations: V-CLM 0.60, V-VM 0.53, CLM-VM 0.63)
+; Lower triangle, row by row. Initial covariance = r x sqrt(omega2_a x omega2_b)
+$OMEGA BLOCK(3) ; cov = r × √(ω²a × ω²b)
+ 0.0453518                    ; ETA(1) IIV V (run20)
+ 0.0192 0.0225501             ; ETA(2) cov V-CLM (r 0.60), IIV CLM (run20), cov CLM–VM : 0.63 × √(0.0226 × 0.0246) = 0.0149
+ 0.0177 0.0149 0.0246441      ; ETA(3) cov V-VM (r 0.53), cov CLM-VM (r 0.63), IIV VM (run20), cov V–CLM : 0.60 × √(0.0454 × 0.0226) = 0.0192, cov V–VM : 0.53 × √(0.0454 × 0.0246) = 0.0177
 
 $OMEGA
- 0 FIX    ; IIV CLNR removed (omega -> 0 in run16 once the CYP2D6 groups were included), fixed to 0 to keep the ETA numbering
- 0.045    ; IIV V (run18)
- 0 FIX    ; IIV KA removed (run18: omega 0.0007, RSE 829 %, shrinkage 86 %), fixed to 0 to keep the ETA numbering
- 0.0225   ; IIV CLM (run18)
- 0.657    ; IIV FPE, on the logit scale, not a CV (run18)
- 0.0519   ; IIV CLR (run18)
- 0.0244   ; IIV VM (run18)
+ 0.656592    ; ETA(4) IIV FPE, on the logit scale, not a CV (run20)
+ 0.0518622   ; ETA(5) IIV CLR (run20)
 
 $SIGMA
- 0.0103   ; proportional error, parent (run18)
- 0.0103   ; proportional error, metabolite (run18)
- 0.04 FIX ; proportional error, urine, fixed (CV 20 %, assay + collection error, one urine sample per patient)
+ 0.0103517   ; proportional error, parent (run20)
+ 0.0103423   ; proportional error, metabolite (run20)
+ 0.04 FIX    ; proportional error, urine, fixed (CV 20 %, assay + collection error, one urine sample per patient)
 
 $ESTIMATION METHOD=1 INTERACTION MAXEVAL=9999 SIGDIGITS=3 PRINT=5 NOABORT
 $COVARIANCE PRINT=E
 
 ; DV, PRED, RES and WRES are appended automatically by NONMEM at the end of sdtab
 $TABLE ID TIME MDV EVID CMT FLAG IPRED CWRES IWRES NPDE BLQ
-ONEHEADER NOPRINT FILE=sdtab19
-$TABLE ID CLNR V KA CLM VM FPE CLR ETA1 ETA2 ETA3 ETA4 ETA5 ETA6 ETA7
-ONEHEADER NOPRINT FIRSTONLY NOAPPEND FILE=patab19
+ONEHEADER NOPRINT FILE=sdtab21
+$TABLE ID CLNR V KA CLM VM FPE CLR ETA1 ETA2 ETA3 ETA4 ETA5
+ONEHEADER NOPRINT FIRSTONLY NOAPPEND FILE=patab21
 $TABLE ID BW AGE ALB CREAT EGFR
-ONEHEADER NOPRINT FIRSTONLY NOAPPEND FILE=cotab19
+ONEHEADER NOPRINT FIRSTONLY NOAPPEND FILE=cotab21
 $TABLE ID CYP ETHN
-ONEHEADER NOPRINT FIRSTONLY NOAPPEND FILE=catab19
+ONEHEADER NOPRINT FIRSTONLY NOAPPEND FILE=catab21
 
