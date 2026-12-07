@@ -1,0 +1,690 @@
+02-12-26 
+23:50
+;; 1. Based on: run24
+;; 2. Description: Run 25 - Run 24 without IIV on FPE
+$PROBLEM    Run 25 - Run 24 without IIV on FPE
+; Columns read by position (names can differ from the CSV header)
+$INPUT      ID TIME AMT ADDL II EVID MDV CMT DV FLAG BLQ LOQ BW AGE
+            ALB CREAT EGFR CYP ETHN
+; IGNORE=@        : skip the header line
+
+; FLAG.EQ.4       : drop tumour (4)
+
+; BLQ parent values (< 1 ug/L) are kept: all data method (reported values available)
+$DATA      IW2_NONMEM.csv IGNORE=@ IGNORE=(FLAG.EQ.4)
+
+; ADVAN7 = general linear model with real eigenvalues (no $DES, no TOL needed):
+
+; the system is solved from the rate constants Kij (drug moves from compartment i to j)
+$SUBROUTINE ADVAN7
+; Compartment numbers must match CMT in the dataset (1 = depot, 2 = parent, 3 = metabolite, 4 = urine)
+
+; The output compartment (number 0 in the Kij names) is added automatically by NONMEM
+$MODEL      COMP=(DEPOT,DEFDOSE) ; 1 gut
+            COMP=(CENTRAL,DEFOBS) ; 2 parent
+            COMP=(METABOLITE) ; 3 metabolite
+            COMP=(URINE) ; 4 urine
+$PK
+  ; CYP2D6 effect on CLNR added before the SCM (mechanism-based): in run15, the systemic
+  ; non-renal clearance was ~0 in AS 0.5 to 2 and high only in AS 3, which a log-normal IIV
+  ; cannot describe (estimation failed). Categorical covariate, one THETA per group (course, module 3.1)
+  TVCLNR = THETA(1)                    ; non-renal clearance, CYP2D6 AS 0.5 to 2 (reference)
+  IF (CYP.EQ.5) TVCLNR = THETA(8)      ; non-renal clearance, CYP2D6 AS 3 (CYP = 5 in the dataset)
+  TVV    = THETA(2)
+  TVKA   = THETA(3)
+  TVCLM  = THETA(4) ; clearance of metabolite
+  TVVM   = THETA(5) ; volume of metabolite
+  TVCLR  = THETA(7) ; renal clearance of the parent
+
+  ; CYP2D6 effect on FPE added before the SCM (run24, mechanism-based, dOFV -297 for 4 parameters):
+  ; one THETA per activity score category, each bounded between 0 and 1 (same coding as CYP2D6 on CLNR)
+  TVFPE  = THETA(6)                    ; first-pass effect, CYP2D6 AS 0.5 (CYP = 1, reference)
+  IF (CYP.EQ.2) TVFPE = THETA(9)       ; first-pass effect, CYP2D6 AS 1 (CYP = 2)
+  IF (CYP.EQ.3) TVFPE = THETA(10)      ; first-pass effect, CYP2D6 AS 1.5 (CYP = 3)
+  IF (CYP.EQ.4) TVFPE = THETA(11)      ; first-pass effect, CYP2D6 AS 2 (CYP = 4)
+  IF (CYP.EQ.5) TVFPE = THETA(12)      ; first-pass effect, CYP2D6 AS 3 (CYP = 5)
+
+  ; IIV structure: no IIV on CLNR (run16-17), KA (run18-19) and FPE (run25).
+  ; run25: in run24, omega2(FPE) fell from 0.647 to 0.0032 (shrinkage 50 %) once CYP2D6 was added,
+  ; so the IIV on FPE is removed (same logic as CLNR in run17). FPE stays between 0 and 1 through the THETA bounds.
+  ; The IIV on CLR becomes ETA(4) (ETAs must be numbered consecutively).
+  CLNR = TVCLNR               ; no IIV (all variability explained by the CYP2D6 groups, run16-17)
+  KA   = TVKA                 ; no IIV (omega -> 0 once IIV on VM was added, run18-19)
+  V    = TVV   * EXP(ETA(1))  ; IIV on V
+  CLM  = TVCLM * EXP(ETA(2))  ; IIV on CLM: without it, the metabolite-specific between-patient variability would go into the residual error
+  VM   = TVVM  * EXP(ETA(3))  ; IIV on VM (run18)
+  FPE  = TVFPE                ; no IIV (all variability explained by the CYP2D6 categories, run24-25)
+  CLR  = TVCLR * EXP(ETA(4))  ; IIV on CLR (ETA(5) until run24; eGFR to be tested at the SCM)
+
+  K12 = KA*(1-FPE)          ; depot (1) -> central (2), absorption (1/h)
+  K13 = FPE*KA              ; depot (1) -> metabolite (3)
+  K23 = CLNR / V            ; central (2) -> metabolite (3): assumes all non-renal clearance forms the measured metabolite (fm = 1 for CLNR, not identifiable), so CLM and VM are apparent
+  K24 = CLR / V             ; central (2) -> renal elimination (4)
+  K30 = CLM / VM            ; metabolite (3) -> elimination
+
+;   DADT(1) = -K12*A(1) - K13*A(1)
+;   DADT(2) =  K12*A(1) - K23*A(2) - K24*A(2)
+;   DADT(3) =  K23*A(2) - K30*A(3) + K13*A(1)
+;   DADT(4) =  K24*A(2)
+$ERROR
+  IF (CMT.EQ.2) THEN                       ; parent
+    IPRED = A(2) / V
+    W     = IPRED * SQRT(SIGMA(1,1))       ; SD of the error (for IWRES only)
+    Y     = IPRED + IPRED * EPS(1)         ; proportional error
+  ENDIF
+
+  IF (CMT.EQ.3) THEN                       ; metabolite
+    IPRED = A(3) / VM
+    W     = IPRED * SQRT(SIGMA(2,2))       ; SD of the error (for IWRES only)
+    Y     = IPRED + IPRED * EPS(2)         ; proportional error
+  ENDIF
+
+  IF (CMT.EQ.4) THEN                       ; urine (cumulative amount, ug)
+    IPRED = A(4)
+    W     = IPRED * SQRT(SIGMA(3,3))       ; SD of the error (for IWRES only)
+    Y     = IPRED + IPRED * EPS(3)         ; proportional error
+  ENDIF
+  ; NM-TRAN does not allow EPS in a nested IF (ELSE IF), hence three separate IF blocks
+
+  IF (W.LE.0.0001) W = 0.0001
+  IRES  = DV - IPRED
+  IWRES = IRES / W                         ; standardised (SD ~ 1)
+
+; Initial estimates: final estimates of run24 (from run24.lst, iteration 48)
+$THETA  (0,0.06414) ; 1 CLNR (L/h),CYP2D6 AS 0.5 to 2: run24
+ (0,7.2105) ; 2 V/F (L): run24
+ (0,0.28368) ; 3 KA (1/h): run24
+ (0,0.7143) ; 4 CLM (L/h): run24
+ (0,10.017) ; 5 VM (L): run24
+ (0,0.37369,1) ; 6 FPE,CYP2D6 AS 0.5 (fraction): run24
+ (0,0.99038) ; 7 CLR (L/h): run24
+ (0,0.70166) ; 8 CLNR (L/h),CYP2D6 AS 3: run24
+ (0,0.48299,1) ; 9 FPE,CYP2D6 AS 1 (fraction): run24
+ (0,0.63526,1) ; 10 FPE,CYP2D6 AS 1.5 (fraction): run24
+ (0,0.73476,1) ; 11 FPE,CYP2D6 AS 2 (fraction): run24
+ (0,0.8766,1) ; 12 FPE,CYP2D6 AS 3 (fraction): run24
+; IIV of V, CLM and VM correlated. Variances and cov V-CLM, CLM-VM: run24.
+; cov V-VM lowered from 0.034996 (r 0.996 in run24) to r 0.95 = 0.95 x sqrt(0.028864 x 0.042738) = 0.033366:
+; the rounded run24 block is not positive definite (smallest eigenvalue -5e-7), which NONMEM rejects.
+$OMEGA  BLOCK(3)
+ 0.028864  ; ETA(1) IIV V (run24)
+ 0.027704 0.029037  ; ETA(2) cov V-CLM and IIV CLM (run24)
+ 0.033366 0.032720 0.042738  ; ETA(3) cov V-VM (r 0.95), cov CLM-VM and IIV VM (run24)
+$OMEGA  0.069993  ; ETA(4) IIV CLR (ETA(5) in run24)
+$SIGMA  0.010164  ; proportional error, parent (run24)
+ 0.009798  ; proportional error, metabolite (run24)
+ 0.04  FIX  ; proportional error, urine, fixed (CV 20 %, assay + collection error, one urine sample per patient)
+$ESTIMATION METHOD=1 INTERACTION MAXEVAL=9999 SIGDIGITS=3 PRINT=5
+            NOABORT
+$COVARIANCE PRINT=E
+; DV, PRED, RES and WRES are appended automatically by NONMEM at the end of sdtab
+$TABLE      ID TIME MDV EVID CMT FLAG IPRED CWRES IWRES NPDE BLQ
+            ONEHEADER NOPRINT FILE=sdtab25
+$TABLE      ID CLNR V KA CLM VM FPE CLR ETA1 ETA2 ETA3 ETA4 ONEHEADER
+            NOPRINT FIRSTONLY NOAPPEND FILE=patab25
+$TABLE      ID BW AGE ALB CREAT EGFR ONEHEADER NOPRINT FIRSTONLY
+            NOAPPEND FILE=cotab25
+$TABLE      ID CYP ETHN ONEHEADER NOPRINT FIRSTONLY NOAPPEND
+            FILE=catab25
+
+  
+NM-TRAN MESSAGES 
+  
+ WARNINGS AND ERRORS (IF ANY) FOR PROBLEM    1
+             
+ (WARNING  2) NM-TRAN INFERS THAT THE DATA ARE POPULATION.
+             
+ (WARNING  3) THERE MAY BE AN ERROR IN THE ABBREVIATED CODE. THE FOLLOWING
+ ONE OR MORE RANDOM VARIABLES ARE DEFINED WITH "IF" STATEMENTS THAT DO NOT
+ PROVIDE DEFINITIONS FOR BOTH THE "THEN" AND "ELSE" CASES. IF ALL
+ CONDITIONS FAIL, THE VALUES OF THESE VARIABLES WILL BE ZERO.
+  
+   IPRED W Y
+
+             
+ (WARNING  79) SIGMA IS USED ON THE RIGHT. WITH A SUBSEQUENT RUN, IF AN
+ INITIAL ESTIMATE OF A DIAGONAL BLOCK OF SIGMA IS TO BE COMPUTED BY
+ NONMEM, THAT BLOCK WILL BE SET TO AN IDENTITY MATRIX DURING THAT
+ COMPUTATION. THIS COULD LEAD TO AN ARITHMETIC EXCEPTION.*
+
+ * THE MAXIMUM NUMBER OF WARNINGS OF ONE OR MORE TYPES WAS REACHED.
+ IT IS POSSIBLE THAT SOME WARNING MESSAGES WERE SUPPRESSED.
+  
+Note: Analytical 2nd Derivatives are constructed in FSUBS but are never used.
+      You may insert $ABBR DERIV2=NO after the first $PROB to save FSUBS construction and compilation time
+  
+  
+License Registered to: Leuven Pharmacometrics Research Group Belgium
+Expiration Date:    30 SEP 2027
+Current Date:        2 DEC 2026
+Days until program expires : 303
+1NONLINEAR MIXED EFFECTS MODEL PROGRAM (NONMEM) VERSION 7.6.0 (nm760)
+ ORIGINALLY DEVELOPED BY STUART BEAL, LEWIS SHEINER, AND ALISON BOECKMANN
+ CURRENT DEVELOPERS ARE ROBERT BAUER, ICON DEVELOPMENT SOLUTIONS,
+ AND ALISON BOECKMANN. IMPLEMENTATION, EFFICIENCY, AND STANDARDIZATION
+ PERFORMED BY NOUS INFOSYSTEMS.
+
+ PROBLEM NO.:         1
+ Run 25 - Run 24 without IIV on FPE
+0DATA CHECKOUT RUN:              NO
+ DATA SET LOCATED ON UNIT NO.:    2
+ THIS UNIT TO BE REWOUND:        NO
+ CREATE/ADD TO FDATA.csv:        YES
+ NO. OF DATA RECS IN DATA SET:     1576
+ NO. OF DATA ITEMS IN DATA SET:  19
+ ID DATA ITEM IS DATA ITEM NO.:   1
+ DEP VARIABLE IS DATA ITEM NO.:   9
+ MDV DATA ITEM IS DATA ITEM NO.:  7
+0INDICES PASSED TO SUBROUTINE PRED:
+   6   2   3   0   0   5   8   0   0   0   4
+0LABELS FOR DATA ITEMS:
+ ID TIME AMT ADDL II EVID MDV CMT DV FLAG BLQ LOQ BW AGE ALB CREAT EGFR CYP ETHN
+0(NONBLANK) LABELS FOR PRED-DEFINED ITEMS:
+ CLNR KA V CLM VM FPE CLR IPRED IWRES
+0FORMAT FOR DATA:
+ (2(7E10.0/),5E10.0)
+
+ TOT. NO. OF OBS RECS:     1256
+ TOT. NO. OF INDIVIDUALS:       80
+0LENGTH OF THETA:  12
+0DEFAULT THETA BOUNDARY TEST OMITTED:    NO
+0OMEGA HAS BLOCK FORM:
+  1
+  1  1
+  1  1  1
+  0  0  0  2
+0DEFAULT OMEGA BOUNDARY TEST OMITTED:    NO
+0SIGMA HAS BLOCK FORM:
+  1
+  0  2
+  0  0  3
+0DEFAULT SIGMA BOUNDARY TEST OMITTED:    NO
+0INITIAL ESTIMATE OF THETA:
+ LOWER BOUND    INITIAL EST    UPPER BOUND
+  0.0000E+00     0.6414E-01     0.1000E+07
+  0.0000E+00     0.7210E+01     0.1000E+07
+  0.0000E+00     0.2837E+00     0.1000E+07
+  0.0000E+00     0.7143E+00     0.1000E+07
+  0.0000E+00     0.1002E+02     0.1000E+07
+  0.0000E+00     0.3737E+00     0.1000E+01
+  0.0000E+00     0.9904E+00     0.1000E+07
+  0.0000E+00     0.7017E+00     0.1000E+07
+  0.0000E+00     0.4830E+00     0.1000E+01
+  0.0000E+00     0.6353E+00     0.1000E+01
+  0.0000E+00     0.7348E+00     0.1000E+01
+  0.0000E+00     0.8766E+00     0.1000E+01
+0INITIAL ESTIMATE OF OMEGA:
+ BLOCK SET NO.   BLOCK                                                                    FIXED
+        1                                                                                   NO
+                  0.2886E-01
+                  0.2770E-01   0.2904E-01
+                  0.3337E-01   0.3272E-01   0.4274E-01
+        2                                                                                   NO
+                  0.6999E-01
+0INITIAL ESTIMATE OF SIGMA:
+ BLOCK SET NO.   BLOCK                                                                    FIXED
+        1                                                                                   NO
+                  0.1016E-01
+        2                                                                                   NO
+                  0.9798E-02
+        3                                                                                  YES
+                  0.4000E-01
+0COVARIANCE STEP OMITTED:        NO
+ EIGENVLS. PRINTED:             YES
+ SPECIAL COMPUTATION:            NO
+ COMPRESSED FORMAT:              NO
+ GRADIENT METHOD USED:     NOSLOW
+ SIGDIGITS ETAHAT (SIGLO):                  -1
+ SIGDIGITS GRADIENTS (SIGL):                -1
+ EXCLUDE COV FOR FOCE (NOFCOV):              NO
+ Cholesky Transposition of R Matrix (CHOLROFF):0
+ KNUTHSUMOFF:                                -1
+ RESUME COV ANALYSIS (RESUME):               NO
+ SIR SAMPLE SIZE (SIRSAMPLE):
+ NON-LINEARLY TRANSFORM THETAS DURING COV (THBND): 1
+ PRECONDTIONING CYCLES (PRECOND):        0
+ PRECONDTIONING TYPES (PRECONDS):        TOS
+ FORCED PRECONDTIONING CYCLES (PFCOND):0
+ PRECONDTIONING TYPE (PRETYPE):        0
+ FORCED POS. DEFINITE SETTING DURING PRECONDITIONING: (FPOSDEF):0
+ SIMPLE POS. DEFINITE SETTING: (POSDEF):-1
+0TABLES STEP OMITTED:    NO
+ NO. OF TABLES:           4
+ SEED NUMBER (SEED):    11456
+ NPDTYPE:    0
+ INTERPTYPE:    0
+ RANMETHOD:             3U
+ MC SAMPLES (ESAMPLE):    300
+ WRES SQUARE ROOT TYPE (WRESCHOL): EIGENVALUE
+0-- TABLE   1 --
+0RECORDS ONLY:    ALL
+04 COLUMNS APPENDED:    YES
+ PRINTED:                NO
+ HEADERS:               ONE
+ FILE TO BE FORWARDED:   NO
+ FORMAT:                S1PE11.4
+ IDFORMAT:
+ LFORMAT:
+ RFORMAT:
+ FIXED_EFFECT_ETAS:
+0USER-CHOSEN ITEMS:
+ ID TIME MDV EVID CMT FLAG IPRED CWRES IWRES NPDE BLQ
+0-- TABLE   2 --
+0RECORDS ONLY:    FIRSTONLY
+04 COLUMNS APPENDED:    NO
+ PRINTED:                NO
+ HEADERS:               ONE
+ FILE TO BE FORWARDED:   NO
+ FORMAT:                S1PE11.4
+ IDFORMAT:
+ LFORMAT:
+ RFORMAT:
+ FIXED_EFFECT_ETAS:
+0USER-CHOSEN ITEMS:
+ ID CLNR V KA CLM VM FPE CLR ETA1 ETA2 ETA3 ETA4
+0-- TABLE   3 --
+0RECORDS ONLY:    FIRSTONLY
+04 COLUMNS APPENDED:    NO
+ PRINTED:                NO
+ HEADERS:               ONE
+ FILE TO BE FORWARDED:   NO
+ FORMAT:                S1PE11.4
+ IDFORMAT:
+ LFORMAT:
+ RFORMAT:
+ FIXED_EFFECT_ETAS:
+0USER-CHOSEN ITEMS:
+ ID BW AGE ALB CREAT EGFR
+0-- TABLE   4 --
+0RECORDS ONLY:    FIRSTONLY
+04 COLUMNS APPENDED:    NO
+ PRINTED:                NO
+ HEADERS:               ONE
+ FILE TO BE FORWARDED:   NO
+ FORMAT:                S1PE11.4
+ IDFORMAT:
+ LFORMAT:
+ RFORMAT:
+ FIXED_EFFECT_ETAS:
+0USER-CHOSEN ITEMS:
+ ID CYP ETHN
+1DOUBLE PRECISION PREDPP VERSION 7.6.0 (nm760)
+
+ GENERAL LINEAR KINETICS MODEL WITH REAL EIGENVALUES (ADVAN7)
+0MODEL SUBROUTINE USER-SUPPLIED - ID NO. 9999
+0MAXIMUM NO. OF BASIC PK PARAMETERS:   5
+0RATE CONSTANT PARAMETERS - ASSIGNMENT OF ROWS IN GG
+            TO COMPT.
+  FROM      1    2    3    4    5
+  COMPT.
+    1       *    1    2    -    -
+    2       -    *    3    4    -
+    3       -    -    *    -    5
+    4       -    -    -    *    -
+             * LINK FROM A COMPARTMENT TO ITSELF IS NOT POSSIBLE
+             - LINK BETWEEN THESE COMPARTMENTS IS NOT DEFINED FOR THIS MODEL
+0COMPARTMENT ATTRIBUTES
+ COMPT. NO.   FUNCTION                         INITIAL    ON/OFF      DOSE      DEFAULT    DEFAULT
+                                               STATUS     ALLOWED    ALLOWED    FOR DOSE   FOR OBS.
+    1         DEPOT                              ON         YES        YES        YES        NO
+    2         CENTRAL                            ON         YES        YES        NO         YES
+    3         METABOLITE                         ON         YES        YES        NO         NO
+    4         URINE                              ON         YES        YES        NO         NO
+    5         OUTPUT                             OFF        YES        NO         NO         NO
+1
+ ADDITIONAL PK PARAMETERS - ASSIGNMENT OF ROWS IN GG
+ COMPT. NO.                             INDICES
+              SCALE      BIOAVAIL.   ZERO-ORDER  ZERO-ORDER  ABSORB
+                         FRACTION    RATE        DURATION    LAG
+    1            *           *           *           *           *
+    2            *           *           *           *           *
+    3            *           *           *           *           *
+    4            *           *           *           *           *
+    5            *           -           -           -           -
+             - PARAMETER IS NOT ALLOWED FOR THIS MODEL
+             * PARAMETER IS NOT SUPPLIED BY PK SUBROUTINE;
+               WILL DEFAULT TO ONE IF APPLICABLE
+0DATA ITEM INDICES USED BY PRED ARE:
+   EVENT ID DATA ITEM IS DATA ITEM NO.:      6
+   TIME DATA ITEM IS DATA ITEM NO.:          2
+   DOSE AMOUNT DATA ITEM IS DATA ITEM NO.:   3
+   INTERVAL DATA ITEM IS DATA ITEM NO.:      5
+   ADDL. DOSES DATA ITEM IS DATA ITEM NO.:   4
+   COMPT. NO. DATA ITEM IS DATA ITEM NO.:    8
+
+0PK SUBROUTINE CALLED WITH EVERY EVENT RECORD.
+ PK SUBROUTINE NOT CALLED AT NONEVENT (ADDITIONAL OR LAGGED) DOSE TIMES.
+0ERROR SUBROUTINE CALLED WITH EVERY EVENT RECORD.
+0ERROR SUBROUTINE INDICATES THAT DERIVATIVES OF COMPARTMENT AMOUNTS ARE USED.
+1
+
+
+ #TBLN:      1
+ #METH: First Order Conditional Estimation with Interaction
+
+ ESTIMATION STEP OMITTED:                 NO
+ SHRINK INFO WITH EVALUATION (EVALSHRINK) NO
+ ANALYSIS TYPE:                           POPULATION
+ NUMBER OF SADDLE POINT RESET ITERATIONS:      0
+ GRADIENT METHOD USED:               NOSLOW
+ CONDITIONAL ESTIMATES USED:              YES
+ CENTERED ETA:                            NO
+ EPS-ETA INTERACTION:                     YES
+ LAPLACIAN OBJ. FUNC.:                    NO
+ NO. OF FUNCT. EVALS. ALLOWED:            9999
+ NO. OF SIG. FIGURES REQUIRED:            3
+ INTERMEDIATE PRINTOUT:                   YES
+ ESTIMATE OUTPUT TO MSF:                  NO
+ ABORT WITH PRED EXIT CODE 1:             NO
+ IND. OBJ. FUNC. VALUES SORTED:           NO
+ NUMERICAL DERIVATIVE
+       FILE REQUEST (NUMDER):               NONE
+ MAP (ETAHAT) ESTIMATION METHOD (OPTMAP):   0
+ ETA HESSIAN EVALUATION METHOD (ETADER):    0
+ INITIAL ETA FOR MAP ESTIMATION (MCETA):    0
+ SIGDIGITS FOR MAP ESTIMATION (SIGLO):      100
+ GRADIENT SIGDIGITS OF
+       FIXED EFFECTS PARAMETERS (SIGL):     100
+ NOPRIOR SETTING (NOPRIOR):                 0
+ NOCOV SETTING (NOCOV):                     OFF
+ DERCONT SETTING (DERCONT):                 OFF
+ FINAL ETA RE-EVALUATION (FNLETA):          1
+ EXCLUDE NON-INFLUENTIAL (NON-INFL.) ETAS
+       IN SHRINKAGE (ETASTYPE):             NO
+ NON-INFL. ETA CORRECTION (NONINFETA):      0
+ RAW OUTPUT FILE (FILE): psn.ext
+ EXCLUDE TITLE (NOTITLE):                   NO
+ EXCLUDE COLUMN LABELS (NOLABEL):           NO
+ FORMAT FOR ADDITIONAL FILES (FORMAT):      S1PE12.5
+ PARAMETER ORDER FOR OUTPUTS (ORDER):       TSOL
+ KNUTHSUMOFF:                               0
+ INCLUDE LNTWOPI:                           NO
+ INCLUDE CONSTANT TERM TO PRIOR (PRIORC):   NO
+ INCLUDE CONSTANT TERM TO OMEGA (ETA) (OLNTWOPI):NO
+ ADDITIONAL CONVERGENCE TEST (CTYPE=4)?:    NO
+ EM OR BAYESIAN METHOD USED:                 NONE
+
+
+ THE FOLLOWING LABELS ARE EQUIVALENT
+ PRED=PREDI
+ RES=RESI
+ WRES=WRESI
+ IWRS=IWRESI
+ IPRD=IPREDI
+ IRS=IRESI
+
+ MONITORING OF SEARCH:
+
+
+0ITERATION NO.:    0    OBJECTIVE VALUE:   3697.19952667169        NO. OF FUNC. EVALS.:  16
+ CUMULATIVE NO. OF FUNC. EVALS.:       16
+ NPARAMETR:  6.4140E-02  7.2105E+00  2.8368E-01  7.1430E-01  1.0017E+01  3.7369E-01  9.9038E-01  7.0166E-01  4.8299E-01  6.3526E-01
+             7.3476E-01  8.7660E-01  2.8864E-02  2.7704E-02  3.3366E-02  2.9037E-02  3.2720E-02  4.2738E-02  6.9993E-02  1.0164E-02
+             9.7980E-03
+ PARAMETER:  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01
+             1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01
+             1.0000E-01
+ GRADIENT:  -2.2786E-01  1.3072E+01 -1.7533E+01 -9.3349E-01  4.9633E+00  7.7961E+00  1.5326E+01  5.4049E+01  1.7746E+00 -9.5891E+00
+            -1.0478E+01  1.0932E+02 -1.3764E+01  1.6537E+02 -4.7945E+01 -6.8986E+00  1.4321E+01  4.0808E+00 -8.1148E+00 -2.4073E+01
+            -5.4119E-01
+
+0ITERATION NO.:    5    OBJECTIVE VALUE:   3694.69740666792        NO. OF FUNC. EVALS.:  96
+ CUMULATIVE NO. OF FUNC. EVALS.:      112
+ NPARAMETR:  6.4099E-02  7.2191E+00  2.8127E-01  7.1243E-01  9.9465E+00  3.7157E-01  9.9043E-01  6.8220E-01  4.8221E-01  6.3458E-01
+             7.3392E-01  8.7448E-01  2.9311E-02  2.7731E-02  3.3279E-02  2.8712E-02  3.2090E-02  4.1868E-02  7.1439E-02  1.0376E-02
+             9.8138E-03
+ PARAMETER:  9.9358E-02  1.0119E-01  9.1474E-02  9.7383E-02  9.2939E-02  9.0934E-02  1.0005E-01  7.1867E-02  9.6873E-02  9.7059E-02
+             9.5669E-02  8.0578E-02  1.0768E-01  9.9331E-02  9.8977E-02  1.0611E-01  8.6483E-02  9.5611E-02  1.1023E-01  1.1033E-01
+             1.0080E-01
+ GRADIENT:  -1.1594E-01  4.0308E+01 -4.4739E+01 -2.2075E+01  6.9541E-01  2.9975E+00 -5.4094E+00  1.7274E+01  1.0974E+01  3.4879E+00
+             2.3048E+00  2.7729E+01 -1.2025E+01  1.5740E+02 -6.5371E+01 -4.3249E+00  1.0892E+01  4.4040E+00 -7.5355E+00  3.5488E-01
+             2.2235E+00
+
+0ITERATION NO.:   10    OBJECTIVE VALUE:   3693.56435111569        NO. OF FUNC. EVALS.:  90
+ CUMULATIVE NO. OF FUNC. EVALS.:      202
+ NPARAMETR:  6.5073E-02  7.1939E+00  2.8471E-01  7.1486E-01  1.0020E+01  3.7411E-01  9.9316E-01  6.3755E-01  4.8483E-01  6.3789E-01
+             7.3392E-01  8.7777E-01  3.2497E-02  2.9991E-02  3.6807E-02  3.0422E-02  3.3845E-02  4.5201E-02  7.8946E-02  1.0268E-02
+             9.7559E-03
+ PARAMETER:  1.1444E-01  9.7692E-02  1.0363E-01  1.0078E-01  1.0029E-01  1.0181E-01  1.0281E-01  4.1794E-03  1.0735E-01  1.1138E-01
+             9.5702E-02  1.1087E-01  1.5927E-01  1.0203E-01  1.0396E-01  1.5728E-01 -1.6857E-02  3.8013E-02  1.6019E-01  1.0507E-01
+             9.7847E-02
+ GRADIENT:   1.5179E+00 -1.2274E+00  2.7698E+01  2.9739E+01 -1.4290E+01 -2.7220E+00  1.5003E+01  1.2748E+01  8.8910E+00  2.2277E+01
+            -2.9601E+01  3.5187E+01 -1.6803E+00  1.3259E+02 -4.7304E+01  2.2165E+00 -2.6533E+00  7.0495E+00  7.7247E+00 -3.5760E+00
+             2.4124E+00
+
+0ITERATION NO.:   15    OBJECTIVE VALUE:   3692.67763513543        NO. OF FUNC. EVALS.:  87
+ CUMULATIVE NO. OF FUNC. EVALS.:      289
+ NPARAMETR:  6.4302E-02  7.1822E+00  2.8504E-01  7.1674E-01  1.0064E+01  3.7527E-01  9.9316E-01  6.1997E-01  4.8430E-01  6.3839E-01
+             7.3551E-01  8.7924E-01  3.2511E-02  3.0074E-02  3.7489E-02  3.0742E-02  3.4195E-02  4.5744E-02  7.2889E-02  1.0323E-02
+             9.7520E-03
+ PARAMETER:  1.0253E-01  9.6067E-02  1.0478E-01  1.0341E-01  1.0466E-01  1.0675E-01  1.0280E-01 -2.3779E-02  1.0525E-01  1.1352E-01
+             1.0385E-01  1.2466E-01  1.5950E-01  1.0228E-01  1.0587E-01  1.8889E-01 -6.3755E-02 -1.4457E-01  1.2027E-01  1.0775E-01
+             9.7645E-02
+ GRADIENT:   1.7816E+00  1.4673E+00  2.4468E+01  3.4707E+01 -1.2178E+01 -7.4849E+00  1.9130E+01  1.0421E+01 -4.4198E+00  1.9280E+01
+            -1.0812E+01  4.1107E+01 -1.0449E+00  1.2361E+02 -3.4397E+01  3.9621E+00 -7.3917E+00  5.2930E+00 -2.7516E+00  3.9951E-01
+             2.4388E+00
+
+0ITERATION NO.:   20    OBJECTIVE VALUE:   3691.29620917227        NO. OF FUNC. EVALS.:  88
+ CUMULATIVE NO. OF FUNC. EVALS.:      377
+ NPARAMETR:  5.7551E-02  7.0845E+00  2.8331E-01  7.1597E-01  1.0058E+01  3.8154E-01  9.9237E-01  6.0240E-01  4.8919E-01  6.4150E-01
+             7.3741E-01  8.8017E-01  3.2919E-02  3.0230E-02  3.8050E-02  3.0605E-02  3.4432E-02  4.5111E-02  7.9423E-02  1.0257E-02
+             9.7936E-03
+ PARAMETER: -8.3912E-03  8.2367E-02  9.8700E-02  1.0233E-01  1.0406E-01  1.3339E-01  1.0200E-01 -5.2526E-02  1.2483E-01  1.2702E-01
+             1.1363E-01  1.3346E-01  1.6573E-01  1.0218E-01  1.0678E-01  1.7541E-01 -6.7964E-02 -5.7031E-01  1.6320E-01  1.0454E-01
+             9.9777E-02
+ GRADIENT:   1.8694E+00  7.8947E+00  1.1179E+01  1.8608E+01 -1.3648E+01  6.3544E+00  1.9311E+01  8.1168E+00  4.1949E+00  1.5790E+01
+            -9.3232E+00  3.3072E+01 -1.3082E+00  1.0266E+02 -1.9162E+01  8.2036E-02 -1.3304E+00  1.8130E+00  1.0885E+01 -3.5113E+00
+             3.0194E+00
+
+0ITERATION NO.:   25    OBJECTIVE VALUE:   3690.07811991115        NO. OF FUNC. EVALS.:  87
+ CUMULATIVE NO. OF FUNC. EVALS.:      464
+ NPARAMETR:  5.2833E-02  7.0513E+00  2.8179E-01  7.1202E-01  1.0014E+01  3.8229E-01  9.9082E-01  5.9242E-01  4.8901E-01  6.4051E-01
+             7.3769E-01  8.7981E-01  3.1682E-02  2.8469E-02  3.6878E-02  2.9065E-02  3.2738E-02  4.3185E-02  7.2907E-02  1.0281E-02
+             9.7768E-03
+ PARAMETER: -9.3929E-02  7.7674E-02  9.3301E-02  9.6798E-02  9.9668E-02  1.3657E-01  1.0045E-01 -6.9241E-02  1.2411E-01  1.2275E-01
+             1.1511E-01  1.3003E-01  1.4658E-01  9.8083E-02  1.0549E-01  2.7678E-01 -4.8079E-02 -1.3589E+00  1.2040E-01  1.0571E-01
+             9.8917E-02
+ GRADIENT:   6.7324E-01  6.0023E+00 -2.4631E+00 -8.3273E+00  1.1048E+00  3.3745E+00  2.7313E+00 -1.2416E+00  2.3313E+00  4.3787E+00
+             6.2555E-01 -1.6186E+00  7.9725E-02 -3.3548E+00  6.0954E+00  2.4930E+00 -1.9060E+00  3.6256E-01 -1.6572E-01  9.3105E-01
+             8.3355E-01
+
+0ITERATION NO.:   30    OBJECTIVE VALUE:   3689.85155497320        NO. OF FUNC. EVALS.:  85
+ CUMULATIVE NO. OF FUNC. EVALS.:      549
+ NPARAMETR:  5.5637E-02  7.0799E+00  2.8187E-01  7.1174E-01  9.9899E+00  3.7993E-01  9.9028E-01  6.0402E-01  4.8713E-01  6.3915E-01
+             7.3670E-01  8.7897E-01  3.1460E-02  2.8469E-02  3.6616E-02  2.8914E-02  3.2619E-02  4.2704E-02  7.3516E-02  1.0284E-02
+             9.7874E-03
+ PARAMETER: -4.2225E-02  8.1721E-02  9.3592E-02  9.6415E-02  9.7290E-02  1.2658E-01  9.9897E-02 -4.9844E-02  1.1657E-01  1.1684E-01
+             1.0996E-01  1.2207E-01  1.4306E-01  9.8431E-02  1.0512E-01  2.2655E-01 -6.5429E-02 -3.5721E+00  1.2455E-01  1.0587E-01
+             9.9461E-02
+ GRADIENT:  -7.7822E-02 -1.9169E-02  5.8903E-01  1.3879E+00 -1.1645E+00 -9.6119E-02 -2.4222E-02 -1.1534E-01 -4.6689E-02  6.5765E-02
+            -8.9036E-02 -1.9977E-01 -5.6645E-02  2.2115E-01  2.9395E-01 -8.7934E-02  1.6254E-01  3.8122E-03  7.2305E-02  1.2419E-01
+            -6.0986E-02
+
+0ITERATION NO.:   35    OBJECTIVE VALUE:   3689.74717217519        NO. OF FUNC. EVALS.: 164
+ CUMULATIVE NO. OF FUNC. EVALS.:      713
+ NPARAMETR:  5.6874E-02  7.1412E+00  2.8263E-01  7.1326E-01  1.0026E+01  3.7851E-01  9.9933E-01  6.0904E-01  4.8580E-01  6.3801E-01
+             7.3579E-01  8.7844E-01  3.1396E-02  2.8448E-02  3.6540E-02  2.8893E-02  3.2574E-02  4.2619E-02  7.3621E-02  1.0289E-02
+             9.7943E-03
+ PARAMETER: -2.0234E-02  9.0342E-02  9.6283E-02  9.8537E-02  1.0085E-01  1.2052E-01  1.0900E-01 -4.1565E-02  1.1125E-01  1.1190E-01
+             1.0531E-01  1.1715E-01  1.4205E-01  9.8457E-02  1.0500E-01  2.2107E-01 -6.8167E-02 -5.0337E+00  1.2527E-01  1.0612E-01
+             9.9811E-02
+ GRADIENT:  -1.1978E-02  9.3100E-02  9.2990E-02  3.2451E-01 -3.2605E-01  1.3931E-02  1.4088E-02 -3.1636E-02  1.1952E-02 -1.8298E-02
+             5.2404E-02  3.6316E-04 -3.4944E-02  1.9044E-02  3.7749E-01  2.3449E-04 -4.8025E-03  0.0000E+00 -3.0202E-02 -6.8480E-03
+             3.6766E-02
+
+0ITERATION NO.:   38    OBJECTIVE VALUE:   3689.74715627019        NO. OF FUNC. EVALS.: 112
+ CUMULATIVE NO. OF FUNC. EVALS.:      825
+ NPARAMETR:  5.6921E-02  7.1417E+00  2.8263E-01  7.1325E-01  1.0025E+01  3.7847E-01  9.9934E-01  6.0923E-01  4.8577E-01  6.3799E-01
+             7.3577E-01  8.7843E-01  3.1398E-02  2.8448E-02  3.6536E-02  2.8890E-02  3.2569E-02  4.2608E-02  7.3644E-02  1.0289E-02
+             9.7941E-03
+ PARAMETER: -1.9410E-02  9.0410E-02  9.6282E-02  9.8523E-02  1.0083E-01  1.2037E-01  1.0901E-01 -4.1250E-02  1.1113E-01  1.1181E-01
+             1.0521E-01  1.1703E-01  1.4208E-01  9.8454E-02  1.0499E-01  2.2088E-01 -6.8205E-02 -5.0441E+00  1.2543E-01  1.0612E-01
+             9.9799E-02
+ GRADIENT:  -8.1439E-04 -6.3783E-03  6.7113E-03  1.3069E-02 -3.8839E-03 -2.2759E-03 -8.7991E-05 -1.8228E-03 -1.5947E-03 -3.2025E-04
+            -3.3388E-03 -3.5038E-03  5.9386E-04  7.0632E-04 -5.1075E-03 -1.9797E-04  4.2357E-04  0.0000E+00  1.2262E-03  1.9380E-03
+            -6.2888E-04
+
+ #TERM:
+0MINIMIZATION SUCCESSFUL
+ NO. OF FUNCTION EVALUATIONS USED:      825
+ NO. OF SIG. DIGITS IN FINAL EST.:  3.7
+0PARAMETER ESTIMATE IS NEAR ITS BOUNDARY
+ THIS MUST BE ADDRESSED BEFORE THE COVARIANCE STEP CAN BE IMPLEMENTED
+
+ ETABAR IS THE ARITHMETIC MEAN OF THE ETA-ESTIMATES,
+ AND THE P-VALUE IS GIVEN FOR THE NULL HYPOTHESIS THAT THE TRUE MEAN IS 0.
+
+ ETABAR:        -1.4099E-03 -3.7586E-04 -1.7955E-03 -2.9044E-04
+ SE:             1.8824E-02  1.8557E-02  2.1759E-02  2.9990E-02
+ N:                      80          80          80          80
+
+ P VAL.:         9.4029E-01  9.8384E-01  9.3423E-01  9.9227E-01
+
+ ETASHRINKSD(%)  4.9813E+00  2.3502E+00  5.7124E+00  1.1559E+00
+ ETASHRINKVR(%)  9.7144E+00  4.6453E+00  1.1099E+01  2.2984E+00
+ EBVSHRINKSD(%)  4.8920E+00  2.3192E+00  5.6142E+00  1.1292E+00
+ EBVSHRINKVR(%)  9.5448E+00  4.5847E+00  1.0913E+01  2.2456E+00
+ RELATIVEINF(%)  3.2941E-03  6.0766E-02  2.5106E-03  9.5973E+01
+ EPSSHRINKSD(%)  9.2848E+00  7.6678E+00  1.0000E-10
+ EPSSHRINKVR(%)  1.7707E+01  1.4748E+01  1.0000E-10
+
+  
+ TOTAL DATA POINTS NORMALLY DISTRIBUTED (N):         1256
+ N*LOG(2PI) CONSTANT TO OBJECTIVE FUNCTION:    2308.3735954101376     
+ OBJECTIVE FUNCTION VALUE WITHOUT CONSTANT:    3689.7471562701926     
+ OBJECTIVE FUNCTION VALUE WITH CONSTANT:       5998.1207516803297     
+ REPORTED OBJECTIVE FUNCTION DOES NOT CONTAIN CONSTANT
+  
+ TOTAL EFFECTIVE ETAS (NIND*NETA):                           320
+  
+ #TERE:
+ Elapsed estimation  time in seconds:  1547.79
+ Elapsed postprocess time in seconds:     7.64
+1
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ ************************************************************************************************************************
+ ********************                                                                                ********************
+ ********************               FIRST ORDER CONDITIONAL ESTIMATION WITH INTERACTION              ********************
+ #OBJT:**************                       MINIMUM VALUE OF OBJECTIVE FUNCTION                      ********************
+ ********************                                                                                ********************
+ ************************************************************************************************************************
+ 
+
+
+
+
+
+ #OBJV:********************************************          3689.747       *********************************************
+1
+ ************************************************************************************************************************
+ ********************                                                                                ********************
+ ********************               FIRST ORDER CONDITIONAL ESTIMATION WITH INTERACTION              ********************
+ ********************                             FINAL PARAMETER ESTIMATE                           ********************
+ ********************                                                                                ********************
+ ************************************************************************************************************************
+ 
+
+
+ THETA - VECTOR OF FIXED EFFECTS PARAMETERS   *********
+
+
+         TH 1      TH 2      TH 3      TH 4      TH 5      TH 6      TH 7      TH 8      TH 9      TH10      TH11      TH12     
+
+ 
+         5.69E-02  7.14E+00  2.83E-01  7.13E-01  1.00E+01  3.78E-01  9.99E-01  6.09E-01  4.86E-01  6.38E-01  7.36E-01  8.78E-01
+ 
+
+
+ OMEGA - COV MATRIX FOR RANDOM EFFECTS - ETAS  ********
+
+
+         ETA1      ETA2      ETA3      ETA4     
+ 
+ ETA1
++        3.14E-02
+ 
+ ETA2
++        2.84E-02  2.89E-02
+ 
+ ETA3
++        3.65E-02  3.26E-02  4.26E-02
+ 
+ ETA4
++        0.00E+00  0.00E+00  0.00E+00  7.36E-02
+ 
+
+
+ SIGMA - COV MATRIX FOR RANDOM EFFECTS - EPSILONS  ****
+
+
+         EPS1      EPS2      EPS3     
+ 
+ EPS1
++        1.03E-02
+ 
+ EPS2
++        0.00E+00  9.79E-03
+ 
+ EPS3
++        0.00E+00  0.00E+00  4.00E-02
+ 
+1
+
+
+ OMEGA - CORR MATRIX FOR RANDOM EFFECTS - ETAS  *******
+
+
+         ETA1      ETA2      ETA3      ETA4     
+ 
+ ETA1
++        1.77E-01
+ 
+ ETA2
++        9.45E-01  1.70E-01
+ 
+ ETA3
++        9.99E-01  9.28E-01  2.06E-01
+ 
+ ETA4
++        0.00E+00  0.00E+00  0.00E+00  2.71E-01
+ 
+
+
+ SIGMA - CORR MATRIX FOR RANDOM EFFECTS - EPSILONS  ***
+
+
+         EPS1      EPS2      EPS3     
+ 
+ EPS1
++        1.01E-01
+ 
+ EPS2
++        0.00E+00  9.90E-02
+ 
+ EPS3
++        0.00E+00  0.00E+00  2.00E-01
+ 
+ Elapsed finaloutput time in seconds:     0.17
+ #CPUT: Total CPU Time in Seconds,     1213.906
+Stop Time: 
+03-12-26 
+00:16
