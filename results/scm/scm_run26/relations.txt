@@ -1,0 +1,260 @@
+$VAR1 = {
+          'CLR' => {
+                     'EGFR' => {
+                                 'inits' => {
+                                              '1' => [],
+                                              '5' => [
+                                                       '0.001'
+                                                     ]
+                                            },
+                                 'code' => {
+                                             '5' => [
+                                                      '   CLREGFR = ((EGFR/98.17)**THETA(1))
+'
+                                                    ],
+                                             '1' => [
+                                                      '   CLREGFR = 1
+'
+                                                    ]
+                                           },
+                                 'nthetas' => {
+                                                '5' => 1,
+                                                '1' => 0
+                                              },
+                                 'ofv_changes' => {
+                                                    '1' => '6.63',
+                                                    '7' => '18.48',
+                                                    '5' => '15.09',
+                                                    '4' => '13.28',
+                                                    '9' => '21.67',
+                                                    '8' => '20.09',
+                                                    '2' => '9.21',
+                                                    '6' => '16.81',
+                                                    '3' => '11.34',
+                                                    '10' => '23.21'
+                                                  },
+                                 'continuous' => 1,
+                                 'bounds' => {
+                                               '1' => {
+                                                        'upper' => [],
+                                                        'lower' => []
+                                                      },
+                                               '5' => {
+                                                        'upper' => [
+                                                                     100000
+                                                                   ],
+                                                        'lower' => [
+                                                                     -100
+                                                                   ]
+                                                      }
+                                             },
+                                 'state' => 1
+                               },
+                     'AGE' => {
+                                'ofv_changes' => {},
+                                'continuous' => 1,
+                                'bounds' => {
+                                              '5' => {
+                                                       'upper' => [
+                                                                    100000
+                                                                  ],
+                                                       'lower' => [
+                                                                    -100
+                                                                  ]
+                                                     },
+                                              '1' => {
+                                                       'lower' => [],
+                                                       'upper' => []
+                                                     }
+                                            },
+                                'state' => 1,
+                                'inits' => {
+                                             '5' => [
+                                                      '0.001'
+                                                    ],
+                                             '1' => []
+                                           },
+                                'code' => {
+                                            '1' => [
+                                                     '   CLRAGE = 1
+'
+                                                   ],
+                                            '5' => [
+                                                     '   CLRAGE = ((AGE/58.5)**THETA(1))
+'
+                                                   ]
+                                          },
+                                'nthetas' => {
+                                               '5' => 1,
+                                               '1' => 0
+                                             }
+                              }
+                   },
+          'VM' => {
+                    'BW' => {
+                              'state' => 1,
+                              'bounds' => {
+                                            '5' => {
+                                                     'upper' => [
+                                                                  100000
+                                                                ],
+                                                     'lower' => [
+                                                                  -100
+                                                                ]
+                                                   },
+                                            '1' => {
+                                                     'upper' => [],
+                                                     'lower' => []
+                                                   }
+                                          },
+                              'continuous' => 1,
+                              'ofv_changes' => {},
+                              'nthetas' => {
+                                             '5' => 1,
+                                             '1' => 0
+                                           },
+                              'code' => {
+                                          '1' => [
+                                                   '   VMBW = 1
+'
+                                                 ],
+                                          '5' => [
+                                                   '   VMBW = ((BW/69.28)**THETA(1))
+'
+                                                 ]
+                                        },
+                              'inits' => {
+                                           '5' => [
+                                                    '0.001'
+                                                  ],
+                                           '1' => []
+                                         }
+                            }
+                  },
+          'V' => {
+                   'BW' => {
+                             'state' => 1,
+                             'bounds' => {
+                                           '1' => {
+                                                    'upper' => [],
+                                                    'lower' => []
+                                                  },
+                                           '5' => {
+                                                    'upper' => [
+                                                                 100000
+                                                               ],
+                                                    'lower' => [
+                                                                 -100
+                                                               ]
+                                                  }
+                                         },
+                             'ofv_changes' => {},
+                             'continuous' => 1,
+                             'nthetas' => {
+                                            '1' => 0,
+                                            '5' => 1
+                                          },
+                             'code' => {
+                                         '5' => [
+                                                  '   VBW = ((BW/69.28)**THETA(1))
+'
+                                                ],
+                                         '1' => [
+                                                  '   VBW = 1
+'
+                                                ]
+                                       },
+                             'inits' => {
+                                          '5' => [
+                                                   '0.001'
+                                                 ],
+                                          '1' => []
+                                        }
+                           }
+                 },
+          'CLM' => {
+                     'AGE' => {
+                                'ofv_changes' => {},
+                                'continuous' => 1,
+                                'state' => 1,
+                                'bounds' => {
+                                              '1' => {
+                                                       'lower' => [],
+                                                       'upper' => []
+                                                     },
+                                              '5' => {
+                                                       'lower' => [
+                                                                    -100
+                                                                  ],
+                                                       'upper' => [
+                                                                    100000
+                                                                  ]
+                                                     }
+                                            },
+                                'code' => {
+                                            '1' => [
+                                                     '   CLMAGE = 1
+'
+                                                   ],
+                                            '5' => [
+                                                     '   CLMAGE = ((AGE/58.5)**THETA(1))
+'
+                                                   ]
+                                          },
+                                'inits' => {
+                                             '5' => [
+                                                      '0.001'
+                                                    ],
+                                             '1' => []
+                                           },
+                                'nthetas' => {
+                                               '5' => 1,
+                                               '1' => 0
+                                             }
+                              },
+                     'BW' => {
+                               'nthetas' => {
+                                              '5' => 1,
+                                              '1' => 0
+                                            },
+                               'inits' => {
+                                            '5' => [
+                                                     '0.001'
+                                                   ],
+                                            '1' => []
+                                          },
+                               'code' => {
+                                           '1' => [
+                                                    '   CLMBW = 1
+'
+                                                  ],
+                                           '5' => [
+                                                    '   CLMBW = ((BW/69.28)**THETA(1))
+'
+                                                  ]
+                                         },
+                               'bounds' => {
+                                             '1' => {
+                                                      'upper' => [],
+                                                      'lower' => []
+                                                    },
+                                             '5' => {
+                                                      'upper' => [
+                                                                   100000
+                                                                 ],
+                                                      'lower' => [
+                                                                   -100
+                                                                 ]
+                                                    }
+                                           },
+                               'state' => 1,
+                               'continuous' => 1,
+                               'ofv_changes' => {}
+                             }
+                   }
+        };
+$VAR1->{'CLR'}{'AGE'}{'ofv_changes'} = $VAR1->{'CLR'}{'EGFR'}{'ofv_changes'};
+$VAR1->{'VM'}{'BW'}{'ofv_changes'} = $VAR1->{'CLR'}{'EGFR'}{'ofv_changes'};
+$VAR1->{'V'}{'BW'}{'ofv_changes'} = $VAR1->{'CLR'}{'EGFR'}{'ofv_changes'};
+$VAR1->{'CLM'}{'AGE'}{'ofv_changes'} = $VAR1->{'CLR'}{'EGFR'}{'ofv_changes'};
+$VAR1->{'CLM'}{'BW'}{'ofv_changes'} = $VAR1->{'CLR'}{'EGFR'}{'ofv_changes'};
