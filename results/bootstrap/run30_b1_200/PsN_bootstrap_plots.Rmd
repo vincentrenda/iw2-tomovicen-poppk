@@ -1,0 +1,97 @@
+---
+# title: "Bootstrap"
+output: pdf_document
+classoption:
+  - a4paper
+  - landscape
+geometry: margin=1.5cm
+---
+
+```{r input_from_PsN,include=FALSE}
+
+#START OF AUTO-GENERATED PREAMBLE, WILL BE OVERWRITTEN WHEN THIS FILE IS USED AS A TEMPLATE
+#Created 2026-12-09 at 13:51
+
+xpose.runno <- '30_boot.mod'
+toolname <- 'bootstrap'
+pdf.filename <- paste0('PsN_',toolname,'_plots.pdf')
+working.directory<-'C:\\Users\\vince\\Documents\\GitHub\\iw2-tomovicen-poppk\\runs\\bootstrap_dir_run30\\'
+results.directory <- '..'
+subset.variable<-NULL
+tab.suffix <- '' 
+rscripts.directory <- 'C:/PsN-5.7.2-windows-64bit/PsN-5.7.2/strawberry/perl/site/lib/PsN_5_7_2/R-scripts' # This is not used
+tool.results.file <- 'bootstrap_results.csv'
+raw.results.file <- 'raw_results_run30_boot.csv'
+theta.labels <- c('1 CLNR (L/h),CYP2D6 AS 0.5: run30 final','2 V/F (L): run30 final','3 KA (1/h): run30 final','4 CLM (L/h): run30 final','5 VM (L): run30 final','6 FPE,CYP2D6 AS 0.5 (fraction): run30 final','7 CLR (L/h): run30 final','8 CLNR (L/h),CYP2D6 AS 3: run30 final','9 FPE,CYP2D6 AS 1 (fraction): run30 final','10 FPE,CYP2D6 AS 1.5 (fraction): run30 final','11 FPE,CYP2D6 AS 2 (fraction): run30 final','12 FPE,CYP2D6 AS 3 (fraction): run30 final','13 scale of the shared ETA on VM: run30 final','14 CLNR (L/h),CYP2D6 AS 1: run30 final','15 CLNR (L/h),CYP2D6 AS 1.5: run30 final','16 CLNR (L/h),CYP2D6 AS 2: run30 final')
+theta.fixed <- c(FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE)
+omega.labels <- c('ETA(1) IIV V, also drives VM (run30 final)','OMEGA(2,1)','ETA(2) cov V-CLM and IIV CLM (run30 final)','ETA(3) IIV FPE, logit scale, not a CV (run30 final)','ETA(4) IIV CLR (run30 final)')
+omega.fixed <- c(FALSE,FALSE,FALSE,FALSE,FALSE)
+sigma.labels <- c('proportional error, parent (run30 final)','proportional error, metabolite (run30 final)','proportional error, urine, fixed (CV 20 %, assay + collection error, one urine sample per patient)')
+sigma.fixed <- c(FALSE,FALSE,TRUE)
+n.eta <- 4
+n.eps <- 3
+
+#bootstrap-specific preamble
+ESTIMATED.PARAMS <- c('1 CLNR (L/h),CYP2D6 AS 0.5: run30 final','2 V/F (L): run30 final','3 KA (1/h): run30 final','4 CLM (L/h): run30 final','5 VM (L): run30 final','6 FPE,CYP2D6 AS 0.5 (fraction): run30 final','7 CLR (L/h): run30 final','8 CLNR (L/h),CYP2D6 AS 3: run30 final','9 FPE,CYP2D6 AS 1 (fraction): run30 final','10 FPE,CYP2D6 AS 1.5 (fraction): run30 final','11 FPE,CYP2D6 AS 2 (fraction): run30 final','12 FPE,CYP2D6 AS 3 (fraction): run30 final','13 scale of the shared ETA on VM: run30 final','14 CLNR (L/h),CYP2D6 AS 1: run30 final','15 CLNR (L/h),CYP2D6 AS 1.5: run30 final','16 CLNR (L/h),CYP2D6 AS 2: run30 final','ETA(1) IIV V, also drives VM (run30 final)','OMEGA(2,1)','ETA(2) cov V-CLM and IIV CLM (run30 final)','ETA(3) IIV FPE, logit scale, not a CV (run30 final)','ETA(4) IIV CLR (run30 final)','proportional error, parent (run30 final)','proportional error, metabolite (run30 final)')
+included.ids.file <- 'included_individuals1.csv'
+skip.minimization.terminated=TRUE
+skip.covariance.step.terminated=FALSE
+skip.with.covstep.warnings=FALSE
+skip.estimate.near.boundary=TRUE
+
+setwd(working.directory)
+
+############################################################################
+#END OF AUTO-GENERATED PREAMBLE
+#WHEN THIS FILE IS USED AS A TEMPLATE THIS LINE MUST LOOK EXACTLY LIKE THIS
+
+
+```
+
+
+```{r loading_libraries_and_sourcing_functions,include = FALSE}
+library(PsNR)
+library(magrittr)
+library(methods)
+library(xpose4)
+library(dplyr)
+library(PerformanceAnalytics)
+#add R_info to the meta file
+R_info(directory=working.directory)
+
+meta <- PsNR::metadata(working.directory)
+```
+
+```{r histograms_of_all_parameters,results='hide',warning=FALSE,echo=FALSE,fig.width=10,fig.height=7,fig.keep="high",fig.align="center"}
+bootplots <- xpose4::boot.hist(results.file=raw.results.file,incl.ids.file=included.ids.file,
+                       min.failed=skip.minimization.terminated,
+                       cov.failed=skip.covariance.step.terminated,
+                       cov.warnings=skip.with.covstep.warnings,
+                       boundary=skip.estimate.near.boundary)
+print(bootplots[1]) #parameters
+```
+
+\pagebreak
+
+```{r Histogram_of_objective_function,results='hide',echo=FALSE,fig.width=10,fig.height=7,fig.keep="high",fig.align="center"}
+if (PsNR::rplots_level(meta) > 1){
+    print(bootplots[2:4]) #SEs ofv eigenvalues
+}
+```
+
+\pagebreak
+
+
+```{r correlation_plot,results='hide',echo=FALSE,fig.width=10,fig.height=7,fig.keep="high",fig.align="center"}
+if(file.exists("raw_results_dofv.csv")) {
+  df <- read.csv("raw_results_dofv.csv",stringsAsFactors = F)
+  needed_column <- fix_column_names(c("deltaofv", ESTIMATED.PARAMS))
+  if(nrow(df)>1) {
+    df <- df %>% 
+      dplyr::select(!!needed_column) %>%
+      dplyr::slice(-1)
+    suppressWarnings(PerformanceAnalytics::chart.Correlation(df, histogram = TRUE, method = c("spearman")))
+  }
+}
+```
+
