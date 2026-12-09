@@ -12,7 +12,7 @@ Population PK analysis of tomovicen (oral prodrug) and its active metabolite in 
 
 Open the **[`latest/`](latest/)** folder. It always contains **only** the current reference model (`.mod`) and its results. You don't need to look anywhere else.
 
-The full history of all runs is in [`runs/`](runs/), and the run log below tells you what each run changed.
+The full history of all runs is in [`runs/`](runs/), and the run log below tells you what each run changed. The final exposure–response model (tumour size) is `runs/run36_2.mod` (see [Exposure–response run log](#exposureresponse-run-log)).
 
 Short overview of the base model development (final base model, one paragraph per run, notes for reproducing the model in another software): [`report/IW2_base_model_run_summary.pdf`](report/IW2_base_model_run_summary.pdf).
 
@@ -30,9 +30,10 @@ iw2-tomovicen-poppk/
 ├── runs/                <- ALL runs together in one folder (Pirana working folder)
 │   ├── run01.mod, run01.lst, run01.ext, ..., sdtab01, patab01, ...
 │   ├── run02.mod, run02.lst, run02.ext, ..., sdtab02, patab02, ...
-│   └── ...
+│   ├── ...
+│   └── run30_2 ... run36_2  <- exposure–response runs (tumour size), tables sdtabXX_2, patabXX_2
 │
-├── data/                <- NONMEM dataset + data dictionary
+├── data/                <- NONMEM datasets (PK and exposure–response) + data dictionary
 ├── scripts/             <- R / Quarto scripts, one subfolder per task
 │   ├── eda/
 │   ├── gof/
@@ -70,6 +71,7 @@ All runs are in the same folder, as Pirana expects: the files of one run are rec
 | `IW2_Dataset_clean.csv` | Cleaned original dataset (input of the preparation script) |
 | `IW2_NONMEM.csv` | NONMEM-ready dataset, created by `scripts/data_preparation/prepare_nonmem_dataset.R` |
 | `IW2_NONMEM_data_dictionary.pdf` | Description of every column and code (CMT, FLAG, EVID, ETHN...) |
+| `IW2_ER_run30.csv` | Exposure–response dataset (`$PRED`, 2 records per patient: tumour size in mm at 0 and 2400 h) with the individual steady-state average concentrations of the metabolite (`CAVGM`) and of the parent (`CAVGP`) computed from the individual parameters of run30 (`patab30`), and the covariates (CYP, ETHN, BW, AGE, EGFR). Created by `scripts/exposure_response/er_data_prep.R` |
 
 The big PsN working folders (`modelfit_dir`, `vpc_dir`, `scm_dir`, `bootstrap_dir`...) are **not** uploaded (see `.gitignore`). Copy only the useful outputs (plots, `results.csv`) into `runs/` (named with the run number) or into `results/`.
 
@@ -96,7 +98,7 @@ The big PsN working folders (`modelfit_dir`, `vpc_dir`, `scm_dir`, `bootstrap_di
 |---|---|
 | Vincent | Base model (runs 01–23) and model checks (NONMEM/PsN/Pirana), launches the long runs |
 | Tom | EDA, then VPC / pcVPC |
-| Selma | Covariate model (runs 24–31, SCM), then exposure–response |
+| Selma | Covariate model (runs 24–31, SCM), exposure–response (runs 30_2–36_2) |
 | Stan | Bootstrap, GOF scripts, comparison with Phase 1 parameters |
 | All | Phase 3 dosing discussion and report |
 
@@ -147,6 +149,44 @@ Runs 01–23 (structural and base model): Vincent. Runs 24–31 (covariate model
 
 ---
 
+## Exposure–response run log
+
+Runs 30_2–36_2: Selma (09/12/2026). Tumour size (TS, mm) at baseline and at day 100 (2400 h), one model per run in `runs/`, dataset `data/IW2_ER_run30.csv`.
+
+**Method** (course modules 5.1, 5.3 and 6.1):
+
+- **Sequential approach (IPP):** individual steady-state average concentrations from the final PK model (run30), `CAVGM = Dose·(FPE + (1−FPE)·CLNR/(CLNR+CLR))/CLM/24` for the metabolite and `CAVGP = Dose·(1−FPE)/(CLNR+CLR)/24` for the parent (Dose = 1000 µg). Justification: tumour size does not change the PK; low η-shrinkage on CLM (2.7 %) and CLR (2.0 %); FPE has 43 % shrinkage but a very small ω² once CYP2D6 is included. All patients received 100 doses, so Cavg and the cumulative AUC (Cavg × 2400) are equivalent exposure metrics.
+- **Tumour size in mm** (not in %), **baseline estimated with IIV** (approach B1): `TS = BASE` at 0 h, `TS = BASE·(1 + CHG)` at 2400 h; `$PRED`, FOCE-I.
+- **Criteria fixed before the runs:** run31_2 vs run30_2 by likelihood ratio test (ΔOFV < −3.84); run32_2 (Emax) vs run31_2 by AIC (not nested), Emax kept only if its AIC is lower, its covariance step successful and the RSE of EMAX and EC50 < 50 %; run33_2 vs run31_2 by OFV (same number of parameters), the mechanism (active metabolite) deciding if the difference is small.
+- **Limitation:** no placebo arm and a single dose level: disease progression and placebo effect cannot be separated from the drug effect. The effect is identified by the between-patient variability of exposure (mainly CYP2D6, and CLM).
+
+| Run | Based on | Description | OFV | Estimated parameters | AIC | Comparison | Notes / decision |
+|---|---|---|---|---|---|---|---|
+| run30_2 | run30 (PK) | Null model: baseline with IIV and a common change at day 100, no exposure effect | 572.005 | 4 | 580.0 | – | Reference. Its parameter table was written as `patab40` (earlier run name) and renamed `patab30_2` (same content: CHG identical for all patients, −0.144) |
+| run31_2 | run30_2 | Linear effect of the metabolite Cavg on the change at day 100, centred on 38 µg/L: `CHG = CHG38 + SLOPE·(CAVGM − 38)` | 529.822 | 5 | 539.8 | ΔOFV −42.18 vs run30_2 (1 parameter, p ≈ 8e−11) | Slope −0.0040 per µg/L (RSE 16 %). **Kept** (shape of the effect). GOF: linear shape and covariates OK, no residual effect of the activity score (ANOVA p = 0.22, Kruskal–Wallis p = 0.31) or ethnicity (p = 0.98), but CWRES more spread at day 100 than at baseline (2 \|CWRES\| > 3, both at day 100) |
+| run32_2 | run30_2 | Emax effect of the metabolite Cavg | 528.219 | 6 | 540.2 | ΔOFV −1.60 vs run31_2 for 1 more parameter; AIC +0.4 | E0 0.116 (RSE 109 %), EMAX −0.676 (33 %), EC50 59 µg/L (125 %); correlations EC50–E0 −0.95, EC50–EMAX −0.88; condition number ≈ 3700. EC50 at the top of the data: only the slope is informed, the plateau suggested by the loess is not confirmed. **Rejected** |
+| run33_2 | run31_2 | Parent Cavg instead of the metabolite Cavg (centred on 16 µg/L) | 550.904 | 5 | 560.9 | +21.08 vs run31_2 (same number of parameters) | Positive slope (+0.0039 per µg/L, RSE 21 %): the two Cavg vary in opposite directions with CYP2D6. **Rejected**: metabolite kept on OFV and mechanism |
+| run34_2 | run31_2 | + additive IIV on the change at day 100 | 498.235 | 6 | – | – | Residual error went to its boundary (0), no covariance step: two ETAs for two records per patient. **Rejected** |
+| run35_2 | run31_2 | Separate proportional residual error at baseline and at day 100 | 498.695 | 6 | – | – | Baseline residual error went to its boundary (0), no covariance step: the observed baseline is described by BASE and its ETA alone. **Not usable** |
+| run36_2 | run35_2 | run35_2 with the baseline residual error fixed to a small value (σ² 0.0001 FIX, CV 1 %, as the urine error in the PK model) | 498.771 | 5 | 508.8 | −31.05 vs run31_2 (same number of estimated parameters) | Minimization successful (3.5 sig. digits), covariance step successful, condition number ≈ 3.2, correlations of the estimates ≤ \|0.47\|. Slope and CHG38 almost unchanged vs run31_2 (the E–R conclusion does not depend on the error model). GOF: same CWRES spread at both visits, one \|CWRES\| > 3 (−3.05, day 100), no trend with Cavg, activity score, ethnicity, age, body weight or eGFR, ETA symmetric. **Final exposure–response model** |
+
+**Final exposure–response model (run36_2):**
+
+| Parameter | Estimate | RSE |
+|---|---|---|
+| BASE, typical baseline tumour size | 45.0 mm | 0.7 % |
+| CHG38, fractional change at day 100 for a metabolite Cavg of 38 µg/L | −0.143 (−14.3 %) | 5.3 % |
+| SLOPE | −0.00386 per µg/L (−3.9 % per 10 µg/L) | 14 % |
+| ω² BASE | 0.00356 (CV ≈ 6.0 %), η-shrinkage 1.4 % | 15 % |
+| σ² baseline | 0.0001 FIX (CV 1 %) | – |
+| σ² day 100 | 0.00624 (CV ≈ 7.9 %: measurement error + unexplained variability of the response) | 17 % |
+
+Predicted change at day 100: −5 % at a metabolite Cavg of 15 µg/L, −9 % at 24, −14 % at 38, −19 % at 51 and −29 % at 75 µg/L (avoid extrapolating above ≈ 60 µg/L). Median metabolite Cavg by activity score: 23.8, 30.8, 39.4, 41.8 and 51.1 µg/L (AS 0.5 to 3); median observed change −6.6, −13.2, −13.9, −18.8 and −18.4 %.
+
+Files: dataset and exploratory plots from `scripts/exposure_response/er_data_prep.R` (`data/IW2_ER_run30.csv`, `results/exposure_response/er_*_run30.*`); GOF of run36_2 from `scripts/exposure_response/er_gof.R` (`results/exposure_response/gof_run36_2/`). Run both scripts from the repository root (open `iw2-tomovicen-poppk.Rproj`).
+
+---
+
 ## Key modelling decisions
 
 | Topic | Decision | Justification |
@@ -171,6 +211,12 @@ Runs 01–23 (structural and base model): Vincent. Runs 24–31 (covariate model
 | Random effects in the covariate model | VM shares the ETA of V (scaled by θ13); `$OMEGA BLOCK(2)` V–CLM; FPE and CLR independent | After adding CYP2D6 on FPE, the ETA(V)–ETA(VM) correlation reached 0.996 (run24) and 0.999 (run25): estimate near its boundary, no covariance step. run26: one shared ETA scaled by θ13, ΔOFV +0.48 for 2 parameters less, covariance step successful |
 | Continuous covariates (body weight, age, eGFR) | Not included | SCM on run26 (power relationships): no relationship significant (best: body weight on CLM, ΔOFV −2.62; eGFR on CLR −1.19). Consistent with the absence of correlation between the renal clearance (urine/AUC) and eGFR in the data |
 | Ethnicity | Not included | run27: ΔOFV −4.47 for 3 parameters (critical value 7.81); shifts close to 0 once CYP2D6 is on FPE (the lower FPE of Asian patients is explained by their activity score) |
+| Exposure–response approach | Sequential (IPP): individual steady-state Cavg from run30 | Tumour size does not change the PK; low η-shrinkage on CLM and CLR; equivalent to the cumulative AUC since all patients received 100 doses (course 6.1) |
+| Exposure metric | Metabolite Cavg | run33_2 (parent Cavg): OFV 21.08 higher than run31_2 for the same number of parameters; the metabolite is the active compound |
+| Shape of the exposure–response | Linear, centred on 38 µg/L | run31_2: ΔOFV −42.18 vs no effect (run30_2). Emax (run32_2): ΔOFV −1.60 for 1 more parameter, AIC +0.4, EC50 at the top of the data (RSE 125 %) |
+| Tumour-size model | Size in mm, baseline estimated with IIV (B1), proportional change at day 100 | Course 5.1 and 5.3; baseline not related to the change in the data |
+| Residual error of the exposure–response model | One error per visit, baseline error fixed to CV 1 % | run31_2: CWRES more spread at day 100; run34_2 and run35_2: baseline error at its boundary (0); run36_2: −31.05 vs run31_2 with the same number of estimated parameters, covariance step successful |
+| Covariates in the exposure–response model | None besides the metabolite Cavg | No residual trend of the CWRES with activity score, ethnicity, age, body weight or eGFR (run31_2 and run36_2 GOF) |
 
 ---
 
@@ -180,7 +226,7 @@ Planned model development (one change per run, see the run log above):
 
 1. **Checks of the final model (run30)**: GOF plots done (`figures/run30/`); the urine over-prediction in AS 3 patients (median DV/IPRED 0.73, n = 12) is to be discussed in the report. Removal of the IIV on FPE re-tested and rejected (run32). Optionally re-test eGFR on CLR and body weight on CLM on run30 (the SCM was run before the 5 CLNR categories). `gof.R` reads the ETA names from `patab` and needs no change when the ETA numbering changes (only `etacov2.R` has ETA labels to set).
 2. **Evaluation**: VPC/pcVPC (Tom), bootstrap (first 200 samples done, see boot1; a second run of 300 samples with another seed (20261209) is planned to reach 500 in total, the two `raw_results` files being combined; summary table and plots: Stan), comparison with Phase 1 (IW1).
-3. **Exposure–response** on tumour size from the individual parameters of run30 (Selma), Phase 3 dosing discussion and report.
+3. **Exposure–response**: model done (run36_2, see the exposure–response run log). Remaining: Spearman correlations of `er_data_prep.R`; optional PPP&D check of the sequential approach; slight over-prediction of the response in AS 0.5 (−8.5 % vs −6.6 % observed) and AS 3, under-prediction in AS 2 (to discuss). Then Phase 3 dosing discussion (linear relationship without plateau in the observed range; AS 0.5 patients have the lowest exposure and response) and report.
 
 ---
 
