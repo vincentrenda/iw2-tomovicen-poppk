@@ -1,0 +1,1 @@
+C:\Users\Selma\Desktop\modelling\PsN-5.7.2-windows-64bit\PsN-5.7.2\strawberry\perl\bin/scm scm_run26.scm -threads=5

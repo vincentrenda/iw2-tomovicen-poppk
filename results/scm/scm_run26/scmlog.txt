@@ -1,0 +1,26 @@
+Model directory C:\Users\Selma\Desktop\IW2\iw2-tomovicen-poppk-main\iw2-tomovicen-poppk-main\runs\scm_run26\m1
+
+MODEL      TEST NAME    BASE VAL     NEW VAL                                   TEST VAL (DROP)      GOAL   SIGNIFICANT
+CLMAGE-5       OFV    3686.05215   3684.31278                                        1.73937  >   3.84000
+CLMBW-5        OFV    3686.05215   3683.43511                                        2.61703  >   3.84000
+CLRAGE-5       OFV    3686.05215   3685.90947                                        0.14268  >   3.84000
+CLREGFR-5       OFV    3686.05215   3684.86504                                        1.18711  >   3.84000
+VBW-5          OFV    3686.05215   3685.56760                                        0.48455  >   3.84000
+VMBW-5         OFV    3686.05215   3686.02357                                        0.02858  >   3.84000
+
+--------------------
+
+
+--------------------
+Forward search done. Starting backward search inside forward top level directory
+
+
+No models to test, there are no included relations to remove.
+
+
+Model directory C:\Users\Selma\Desktop\IW2\iw2-tomovicen-poppk-main\iw2-tomovicen-poppk-main\runs\scm_run26\backward_scm_dir1\m1
+
+MODEL      TEST NAME    BASE VAL     NEW VAL                                   TEST VAL (DROP)      GOAL (IN)SIGNIFICANT
+
+--------------------
+
