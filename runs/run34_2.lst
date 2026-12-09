@@ -1,0 +1,413 @@
+09-12-26 
+17:52
+;; 1. Based on: run31_2
+;; 2. Description: Run 34_2 - Run 31_2 + additive IIV on the change at day 100 (between-patient variability of the response)
+$PROBLEM    Run 34_2 - Run 31_2 + additive IIV on the change at day
+;           100 (between-patient variability of the response)
+$INPUT      ID TIME DV MDV CAVGM CAVGP CYP ETHN BW AGE EGFR
+; IGNORE=@ : skip the header line
+
+; Dataset made by scripts/exposure_response/er_data_prep.R: two tumour size records per patient
+
+; (TIME 0 = baseline, TIME 2400 = after 100 daily doses), CAVGM and CAVGP = individual
+
+; steady-state Cavg (ug/L) of the metabolite and of the parent from run30 (IPP approach, course 6.1)
+$DATA      IW2_ER_run30.csv IGNORE=@
+$PRED
+  ; Baseline estimated with IIV (approach B1, course 5.3 slide 11), raw tumour size in mm (course 5.1 slide 15)
+  TVBASE = THETA(1)
+  BASE   = TVBASE * EXP(ETA(1))
+
+  ; Linear exposure-response on the active metabolite, centred on 38 ug/L (run31_2)
+  ; New in run34_2: additive (normal) IIV on the change, which can be negative (course 5.1 slide 22).
+  ; In run31_2 the day-100 CWRES were more spread than the baseline CWRES: the between-patient
+  ; variability of the response was carried by the single residual error.
+  ; With one day-100 record per patient, ETA(2) and the day-100 part of the residual error are
+  ; separated only because the baseline record informs SIGMA.
+  CHG38 = THETA(2)
+  SLOPE = THETA(3)
+  CHG   = CHG38 + SLOPE * (CAVGM - 38) + ETA(2)
+
+  IPRED = BASE
+  IF (TIME.GT.0) IPRED = BASE * (1 + CHG)   ; fractional change from baseline at day 100
+  W     = IPRED * SQRT(SIGMA(1,1))          ; SD of the error (for IWRES only)
+  IF (W.LE.0.0001) W = 0.0001
+  Y     = IPRED + IPRED * EPS(1)            ; proportional error
+  IRES  = DV - IPRED
+  IWRES = IRES / W
+
+; Initial estimates: final estimates of run31_2, new OMEGA from the spread of the observed change
+$THETA  (0,44.9) ; 1 BASE,typical baseline tumour size (mm),run31_2
+ (-1,-0.142,2) ; 2 CHG38,fractional change at day 100 for a metabolite Cavg of 38 ug/L,run31_2
+ (-0.1,-0.004,0.1) ; 3 SLOPE,fractional change per ug/L of metabolite Cavg,run31_2
+$OMEGA  0.0035  ; ETA(1) IIV BASE, run31_2
+ 0.003  ; ETA(2) IIV CHG, additive (SD about 0.055 = 5.5 percentage points), new
+$SIGMA  0.0033  ; proportional error, tumour size, run31_2
+$ESTIMATION METHOD=1 INTERACTION MAXEVAL=9999 SIGDIGITS=3 PRINT=5
+            NOABORT
+$COVARIANCE PRINT=E
+; DV, PRED, RES and WRES are appended automatically by NONMEM at the end of sdtab
+$TABLE      ID TIME MDV CAVGM CAVGP CYP IPRED CWRES IWRES ONEHEADER
+            NOPRINT FILE=sdtab34_2
+$TABLE      ID BASE CHG ETA1 ETA2 ONEHEADER NOPRINT FIRSTONLY NOAPPEND
+            FILE=patab34_2
+
+  
+NM-TRAN MESSAGES 
+  
+ WARNINGS AND ERRORS (IF ANY) FOR PROBLEM    1
+             
+ (WARNING  2) NM-TRAN INFERS THAT THE DATA ARE POPULATION.
+             
+ (WARNING  79) SIGMA IS USED ON THE RIGHT. WITH A SUBSEQUENT RUN, IF AN
+ INITIAL ESTIMATE OF A DIAGONAL BLOCK OF SIGMA IS TO BE COMPUTED BY
+ NONMEM, THAT BLOCK WILL BE SET TO AN IDENTITY MATRIX DURING THAT
+ COMPUTATION. THIS COULD LEAD TO AN ARITHMETIC EXCEPTION.*
+
+ * THE MAXIMUM NUMBER OF WARNINGS OF ONE OR MORE TYPES WAS REACHED.
+ IT IS POSSIBLE THAT SOME WARNING MESSAGES WERE SUPPRESSED.
+  
+Note: Analytical 2nd Derivatives are constructed in FSUBS but are never used.
+      You may insert $ABBR DERIV2=NO after the first $PROB to save FSUBS construction and compilation time
+  
+  
+License Registered to: Leuven Pharmacometrics Research Group Belgium
+Expiration Date:    30 SEP 2027
+Current Date:        9 DEC 2026
+Days until program expires : 296
+1NONLINEAR MIXED EFFECTS MODEL PROGRAM (NONMEM) VERSION 7.6.0 (nm760)
+ ORIGINALLY DEVELOPED BY STUART BEAL, LEWIS SHEINER, AND ALISON BOECKMANN
+ CURRENT DEVELOPERS ARE ROBERT BAUER, ICON DEVELOPMENT SOLUTIONS,
+ AND ALISON BOECKMANN. IMPLEMENTATION, EFFICIENCY, AND STANDARDIZATION
+ PERFORMED BY NOUS INFOSYSTEMS.
+
+ PROBLEM NO.:         1
+ Run 34_2 - Run 31_2 + additive IIV on the change at day
+0DATA CHECKOUT RUN:              NO
+ DATA SET LOCATED ON UNIT NO.:    2
+ THIS UNIT TO BE REWOUND:        NO
+ CREATE/ADD TO FDATA.csv:        YES
+ NO. OF DATA RECS IN DATA SET:      160
+ NO. OF DATA ITEMS IN DATA SET:  11
+ ID DATA ITEM IS DATA ITEM NO.:   1
+ DEP VARIABLE IS DATA ITEM NO.:   3
+ MDV DATA ITEM IS DATA ITEM NO.:  4
+0LABELS FOR DATA ITEMS:
+ ID TIME DV MDV CAVGM CAVGP CYP ETHN BW AGE EGFR
+0(NONBLANK) LABELS FOR PRED-DEFINED ITEMS:
+ BASE CHG IPRED IWRES
+0FORMAT FOR DATA:
+ (E3.0,E5.0,E8.0,E2.0,2E7.0,2E2.0,E8.0,E3.0,E9.0)
+
+ TOT. NO. OF OBS RECS:      160
+ TOT. NO. OF INDIVIDUALS:       80
+0LENGTH OF THETA:   3
+0DEFAULT THETA BOUNDARY TEST OMITTED:    NO
+0OMEGA HAS SIMPLE DIAGONAL FORM WITH DIMENSION:   2
+0DEFAULT OMEGA BOUNDARY TEST OMITTED:    NO
+0SIGMA HAS SIMPLE DIAGONAL FORM WITH DIMENSION:   1
+0DEFAULT SIGMA BOUNDARY TEST OMITTED:    NO
+0INITIAL ESTIMATE OF THETA:
+ LOWER BOUND    INITIAL EST    UPPER BOUND
+  0.0000E+00     0.4490E+02     0.1000E+07
+ -0.1000E+01    -0.1420E+00     0.2000E+01
+ -0.1000E+00    -0.4000E-02     0.1000E+00
+0INITIAL ESTIMATE OF OMEGA:
+ 0.3500E-02
+ 0.0000E+00   0.3000E-02
+0INITIAL ESTIMATE OF SIGMA:
+ 0.3300E-02
+0COVARIANCE STEP OMITTED:        NO
+ EIGENVLS. PRINTED:             YES
+ SPECIAL COMPUTATION:            NO
+ COMPRESSED FORMAT:              NO
+ GRADIENT METHOD USED:     NOSLOW
+ SIGDIGITS ETAHAT (SIGLO):                  -1
+ SIGDIGITS GRADIENTS (SIGL):                -1
+ EXCLUDE COV FOR FOCE (NOFCOV):              NO
+ Cholesky Transposition of R Matrix (CHOLROFF):0
+ KNUTHSUMOFF:                                -1
+ RESUME COV ANALYSIS (RESUME):               NO
+ SIR SAMPLE SIZE (SIRSAMPLE):
+ NON-LINEARLY TRANSFORM THETAS DURING COV (THBND): 1
+ PRECONDTIONING CYCLES (PRECOND):        0
+ PRECONDTIONING TYPES (PRECONDS):        TOS
+ FORCED PRECONDTIONING CYCLES (PFCOND):0
+ PRECONDTIONING TYPE (PRETYPE):        0
+ FORCED POS. DEFINITE SETTING DURING PRECONDITIONING: (FPOSDEF):0
+ SIMPLE POS. DEFINITE SETTING: (POSDEF):-1
+0TABLES STEP OMITTED:    NO
+ NO. OF TABLES:           2
+ SEED NUMBER (SEED):    11456
+ NPDTYPE:    0
+ INTERPTYPE:    0
+ RANMETHOD:             3U
+ MC SAMPLES (ESAMPLE):    300
+ WRES SQUARE ROOT TYPE (WRESCHOL): EIGENVALUE
+0-- TABLE   1 --
+0RECORDS ONLY:    ALL
+04 COLUMNS APPENDED:    YES
+ PRINTED:                NO
+ HEADER:                YES
+ FILE TO BE FORWARDED:   NO
+ FORMAT:                S1PE11.4
+ IDFORMAT:
+ LFORMAT:
+ RFORMAT:
+ FIXED_EFFECT_ETAS:
+0USER-CHOSEN ITEMS:
+ ID TIME MDV CAVGM CAVGP CYP IPRED CWRES IWRES
+0-- TABLE   2 --
+0RECORDS ONLY:    FIRSTONLY
+04 COLUMNS APPENDED:    NO
+ PRINTED:                NO
+ HEADER:                YES
+ FILE TO BE FORWARDED:   NO
+ FORMAT:                S1PE11.4
+ IDFORMAT:
+ LFORMAT:
+ RFORMAT:
+ FIXED_EFFECT_ETAS:
+0USER-CHOSEN ITEMS:
+ ID BASE CHG ETA1 ETA2
+1
+
+
+ #TBLN:      1
+ #METH: First Order Conditional Estimation with Interaction
+
+ ESTIMATION STEP OMITTED:                 NO
+ SHRINK INFO WITH EVALUATION (EVALSHRINK) NO
+ ANALYSIS TYPE:                           POPULATION
+ NUMBER OF SADDLE POINT RESET ITERATIONS:      0
+ GRADIENT METHOD USED:               NOSLOW
+ CONDITIONAL ESTIMATES USED:              YES
+ CENTERED ETA:                            NO
+ EPS-ETA INTERACTION:                     YES
+ LAPLACIAN OBJ. FUNC.:                    NO
+ NO. OF FUNCT. EVALS. ALLOWED:            9999
+ NO. OF SIG. FIGURES REQUIRED:            3
+ INTERMEDIATE PRINTOUT:                   YES
+ ESTIMATE OUTPUT TO MSF:                  NO
+ ABORT WITH PRED EXIT CODE 1:             NO
+ IND. OBJ. FUNC. VALUES SORTED:           NO
+ NUMERICAL DERIVATIVE
+       FILE REQUEST (NUMDER):               NONE
+ MAP (ETAHAT) ESTIMATION METHOD (OPTMAP):   0
+ ETA HESSIAN EVALUATION METHOD (ETADER):    0
+ INITIAL ETA FOR MAP ESTIMATION (MCETA):    0
+ SIGDIGITS FOR MAP ESTIMATION (SIGLO):      100
+ GRADIENT SIGDIGITS OF
+       FIXED EFFECTS PARAMETERS (SIGL):     100
+ NOPRIOR SETTING (NOPRIOR):                 0
+ NOCOV SETTING (NOCOV):                     OFF
+ DERCONT SETTING (DERCONT):                 OFF
+ FINAL ETA RE-EVALUATION (FNLETA):          1
+ EXCLUDE NON-INFLUENTIAL (NON-INFL.) ETAS
+       IN SHRINKAGE (ETASTYPE):             NO
+ NON-INFL. ETA CORRECTION (NONINFETA):      0
+ RAW OUTPUT FILE (FILE): psn.ext
+ EXCLUDE TITLE (NOTITLE):                   NO
+ EXCLUDE COLUMN LABELS (NOLABEL):           NO
+ FORMAT FOR ADDITIONAL FILES (FORMAT):      S1PE12.5
+ PARAMETER ORDER FOR OUTPUTS (ORDER):       TSOL
+ KNUTHSUMOFF:                               0
+ INCLUDE LNTWOPI:                           NO
+ INCLUDE CONSTANT TERM TO PRIOR (PRIORC):   NO
+ INCLUDE CONSTANT TERM TO OMEGA (ETA) (OLNTWOPI):NO
+ ADDITIONAL CONVERGENCE TEST (CTYPE=4)?:    NO
+ EM OR BAYESIAN METHOD USED:                 NONE
+
+
+ THE FOLLOWING LABELS ARE EQUIVALENT
+ PRED=PREDI
+ RES=RESI
+ WRES=WRESI
+ IWRS=IWRESI
+ IPRD=IPREDI
+ IRS=IRESI
+
+ MONITORING OF SEARCH:
+
+
+0ITERATION NO.:    0    OBJECTIVE VALUE:   525.352714466761        NO. OF FUNC. EVALS.:   6
+ CUMULATIVE NO. OF FUNC. EVALS.:        6
+ NPARAMETR:  4.4900E+01 -1.4200E-01 -4.0000E-03  3.5000E-03  3.0000E-03  3.3000E-03
+ PARAMETER:  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01  1.0000E-01
+ GRADIENT:   3.7315E+01  3.4286E+01  1.9317E+01  2.5951E+01  1.3237E+01  6.6200E+01
+
+0ITERATION NO.:    5    OBJECTIVE VALUE:   507.588125224394        NO. OF FUNC. EVALS.:  40
+ CUMULATIVE NO. OF FUNC. EVALS.:       46
+ NPARAMETR:  4.4939E+01 -1.3824E-01 -4.1248E-03  2.4441E-03  2.5684E-03  1.2297E-03
+ PARAMETER:  1.0087E-01  1.0614E-01  9.7499E-02 -7.9533E-02  2.2342E-02 -3.9357E-01
+ GRADIENT:   5.2389E+01  1.5037E+02  2.7558E+00 -1.5815E+01 -2.7315E+01  6.5716E+00
+
+0ITERATION NO.:   10    OBJECTIVE VALUE:   498.850109974848        NO. OF FUNC. EVALS.:  39
+ CUMULATIVE NO. OF FUNC. EVALS.:       85
+ NPARAMETR:  4.4845E+01 -1.4315E-01 -4.1063E-03  3.6030E-03  4.5668E-03  1.5932E-04
+ PARAMETER:  9.8782E-02  9.8127E-02  9.7871E-02  1.1450E-01  3.1010E-01 -1.4154E+00
+ GRADIENT:  -2.7207E+01  1.6400E+01  1.1949E+01  3.8827E+00  5.8038E+00  1.6269E+00
+
+0ITERATION NO.:   15    OBJECTIVE VALUE:   498.459750723948        NO. OF FUNC. EVALS.:  58
+ CUMULATIVE NO. OF FUNC. EVALS.:      143
+ NPARAMETR:  4.4938E+01 -1.4358E-01 -4.0692E-03  3.5879E-03  4.5331E-03  9.7420E-05
+ PARAMETER:  1.0086E-01  9.7418E-02  9.8614E-02  1.1241E-01  3.0639E-01 -1.6613E+00
+ GRADIENT:  -4.2973E+01 -1.8763E+01 -5.2131E+00  1.2130E+00  2.5097E+00  5.0180E-01
+
+0ITERATION NO.:   20    OBJECTIVE VALUE:   498.244472856079        NO. OF FUNC. EVALS.:  65
+ CUMULATIVE NO. OF FUNC. EVALS.:      208
+ NPARAMETR:  4.4987E+01 -1.4253E-01 -4.0598E-03  3.6363E-03  4.5980E-03  5.4213E-06
+ PARAMETER:  1.0193E-01  9.9135E-02  9.8801E-02  1.1911E-01  3.1350E-01 -3.1057E+00
+ GRADIENT:   1.1524E-01  8.2898E-01 -2.2426E+00 -6.5073E-01  9.1233E-01  1.4767E-02
+
+0ITERATION NO.:   25    OBJECTIVE VALUE:   498.234642474385        NO. OF FUNC. EVALS.:  74
+ CUMULATIVE NO. OF FUNC. EVALS.:      282             RESET HESSIAN, TYPE I
+ NPARAMETR:  4.4986E+01 -1.4257E-01 -4.0506E-03  3.6557E-03  4.5773E-03  3.3000E-07
+ PARAMETER:  1.0192E-01  9.9064E-02  9.8987E-02  1.2177E-01  3.1125E-01 -4.9074E+00
+ GRADIENT:   4.9411E+04  1.2811E+04  1.1882E+04 -3.2646E-02 -3.2181E-02  0.0000E+00
+
+0ITERATION NO.:   29    OBJECTIVE VALUE:   498.234639171810        NO. OF FUNC. EVALS.:  60
+ CUMULATIVE NO. OF FUNC. EVALS.:      342
+ NPARAMETR:  4.4986E+01 -1.4257E-01 -4.0504E-03  3.6566E-03  4.5784E-03  3.3000E-07
+ PARAMETER:  1.0192E-01  9.9069E-02  9.8990E-02  1.2189E-01  3.1137E-01 -4.9074E+00
+ GRADIENT:  -5.0310E+00 -1.3307E+00 -1.6694E+00  6.3149E-03  6.2329E-03  0.0000E+00
+
+ #TERM:
+0MINIMIZATION SUCCESSFUL
+ NO. OF FUNCTION EVALUATIONS USED:      342
+ NO. OF SIG. DIGITS IN FINAL EST.:  3.5
+0PARAMETER ESTIMATE IS NEAR ITS BOUNDARY
+ THIS MUST BE ADDRESSED BEFORE THE COVARIANCE STEP CAN BE IMPLEMENTED
+
+ ETABAR IS THE ARITHMETIC MEAN OF THE ETA-ESTIMATES,
+ AND THE P-VALUE IS GIVEN FOR THE NULL HYPOTHESIS THAT THE TRUE MEAN IS 0.
+
+ ETABAR:         1.9019E-07 -1.1462E-06
+ SE:             6.7603E-03  7.5645E-03
+ N:                      80          80
+
+ P VAL.:         9.9998E-01  9.9988E-01
+
+ ETASHRINKSD(%)  6.4853E-03  7.3286E-03
+ ETASHRINKVR(%)  1.2970E-02  1.4657E-02
+ EBVSHRINKSD(%)  4.5118E-03  5.3148E-03
+ EBVSHRINKVR(%)  9.0234E-03  1.0629E-02
+ RELATIVEINF(%)  9.9991E+01  9.9989E+01
+ EPSSHRINKSD(%)  9.9018E+01
+ EPSSHRINKVR(%)  9.9990E+01
+
+  
+ TOTAL DATA POINTS NORMALLY DISTRIBUTED (N):          160
+ N*LOG(2PI) CONSTANT TO OBJECTIVE FUNCTION:    294.06033062549523     
+ OBJECTIVE FUNCTION VALUE WITHOUT CONSTANT:    498.23463917181050     
+ OBJECTIVE FUNCTION VALUE WITH CONSTANT:       792.29496979730573     
+ REPORTED OBJECTIVE FUNCTION DOES NOT CONTAIN CONSTANT
+  
+ TOTAL EFFECTIVE ETAS (NIND*NETA):                           160
+  
+ #TERE:
+ Elapsed estimation  time in seconds:     0.71
+ Elapsed postprocess time in seconds:     0.02
+1
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ ************************************************************************************************************************
+ ********************                                                                                ********************
+ ********************               FIRST ORDER CONDITIONAL ESTIMATION WITH INTERACTION              ********************
+ #OBJT:**************                       MINIMUM VALUE OF OBJECTIVE FUNCTION                      ********************
+ ********************                                                                                ********************
+ ************************************************************************************************************************
+ 
+
+
+
+
+
+ #OBJV:********************************************           498.235       *********************************************
+1
+ ************************************************************************************************************************
+ ********************                                                                                ********************
+ ********************               FIRST ORDER CONDITIONAL ESTIMATION WITH INTERACTION              ********************
+ ********************                             FINAL PARAMETER ESTIMATE                           ********************
+ ********************                                                                                ********************
+ ************************************************************************************************************************
+ 
+
+
+ THETA - VECTOR OF FIXED EFFECTS PARAMETERS   *********
+
+
+         TH 1      TH 2      TH 3     
+ 
+         4.50E+01 -1.43E-01 -4.05E-03
+ 
+
+
+ OMEGA - COV MATRIX FOR RANDOM EFFECTS - ETAS  ********
+
+
+         ETA1      ETA2     
+ 
+ ETA1
++        3.66E-03
+ 
+ ETA2
++        0.00E+00  4.58E-03
+ 
+
+
+ SIGMA - COV MATRIX FOR RANDOM EFFECTS - EPSILONS  ****
+
+
+         EPS1     
+ 
+ EPS1
++        3.30E-07
+ 
+1
+
+
+ OMEGA - CORR MATRIX FOR RANDOM EFFECTS - ETAS  *******
+
+
+         ETA1      ETA2     
+ 
+ ETA1
++        6.05E-02
+ 
+ ETA2
++        0.00E+00  6.77E-02
+ 
+
+
+ SIGMA - CORR MATRIX FOR RANDOM EFFECTS - EPSILONS  ***
+
+
+         EPS1     
+ 
+ EPS1
++        5.74E-04
+ 
+ Elapsed finaloutput time in seconds:     0.06
+ #CPUT: Total CPU Time in Seconds,        0.891
+Stop Time: 
+09-12-26 
+17:52
