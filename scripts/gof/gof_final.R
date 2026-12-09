@@ -7,8 +7,8 @@
 #   2. Change the run number below.
 #   3. Run the whole script: plots are saved in figures/runXX/.
 #
-# Version 2 (GOF Stan): plots split by analyte, BLQ records left
-# out of the residual plots (M3), ETA labels, ETA vs covariates,
+# Version 2 (GOF Stan): plots split by analyte, BLQ records coloured
+# (kept or left out of the residuals, see blq_method), ETA labels, ETA vs covariates,
 # correlation between ETAs and NPDE plots (README_gof sections 3.1-3.4, 3.6).
 # =====================================================================
 
@@ -19,14 +19,15 @@ pacman::p_load(dplyr, tidyr, ggplot2)
 # ---------------------------------------------------------------------
 run <- "30"  # only line to change: the rest of the script adapts to the chosen run
 
+# How the BLQ records were handled in this run (see section 5):
+#   "all" = all data method: the reported value below the LOQ is used as a
+#           normal observation (run30), so its residuals are valid.
+#   "M3"  = NONMEM uses the probability of being below the LOQ instead of
+#           the value, so the residuals of these records have no meaning.
+blq_method <- "all"
+
 runs_dir <- "runs"                                   # where NONMEM tables are
 out_dir  <- file.path("figures", paste0("run", run)) # where plots are saved
-
-# Test version: save the plots in a subfolder
-# so the figures of the current gof.R are not overwritten and both can be
-# compared. Set test_folder <- "" to save in figures/runXX/ again.
-test_folder <- ""
-if (test_folder != "") out_dir <- file.path(out_dir, test_folder)
 
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 run_lab  <- paste0("run", run)
@@ -196,17 +197,23 @@ save_plot(p_dv_ipred + scale_x_log10() + scale_y_log10() +
 # ---------------------------------------------------------------------
 # 5. Residual plots
 #
-#    M3 method: for a BLQ record NONMEM does not use the measured value
-#    but the probability of being below the LOQ. The CWRES, IWRES and
-#    NPDE that NONMEM writes for these records have no meaning, so they
-#    are left out of every residual plot and summary (README_gof 3.6).
-#    The fit of the BLQ data is checked with the BLQ-VPC instead.
+#    All data method (blq_method = "all"): the reported BLQ values are
+#    normal observations in the estimation, so their CWRES, IWRES and
+#    NPDE are valid. They stay in every residual plot and summary and
+#    are only coloured orange.
+#    M3 method (blq_method = "M3"): NONMEM uses the probability of being
+#    below the LOQ, not the value, so the residuals of these records have
+#    no meaning and are left out (README_gof 3.6).
 # ---------------------------------------------------------------------
-res_obs  <- obs |> filter(BLQ != blq_levels[2])        # residual data set
-n_blq    <- nrow(obs) - nrow(res_obs)
-blq_note <- if (n_blq > 0) {
-  paste0(n_blq, " BLQ records (M3) not shown: their residuals have no meaning.")
-} else ""
+n_blq <- sum(obs$BLQ == blq_levels[2])                  # number of BLQ records
+
+if (blq_method == "M3") {
+  res_obs  <- obs |> filter(BLQ != blq_levels[2])       # residual data set without BLQ
+  blq_note <- if (n_blq > 0) paste0(n_blq, " BLQ records (M3) not shown: their residuals have no meaning.") else ""
+} else {
+  res_obs  <- obs                                       # all data method: keep every record
+  blq_note <- if (n_blq > 0) paste0(n_blq, " values below the LOQ (all data method) included, shown in orange.") else ""
+}
 
 # Summary of the CWRES, shown under the title:
 # expected mean ~0, SD ~1 and about 5 % of values outside -2/+2
@@ -379,7 +386,7 @@ eta_param <- sapply(eta_names, function(e) {
 # Manual labels for ETAs the automatic match cannot find ("?"), e.g. a
 # parameter with strong covariate effects or a logit-transformed FPE.
 # Check plot 12 once; if a label is "?" or wrong, set it here.
-eta_manual <- c(ETA3 = "FPE")
+eta_manual <- c(ETA3 = "FPE")   # run30: ETA3 = FPE (logit scale), not found automatically
 eta_param[names(eta_manual)] <- eta_manual
 
 # Panel labels such as "ETA1 = CL (shrinkage 0 %)"
@@ -512,7 +519,7 @@ if (length(eta_names) >= 2) {
 # 11. NPDE (README_gof 3.4; lecture 4.3 slides 82-88)
 #     Same reading as the CWRES plots, but computed by simulation instead
 #     of a linear approximation. Expected: N(0, 1), no trend.
-#     BLQ records are left out for the same reason as in section 5.
+#     BLQ records are kept or left out as in section 5 (blq_method).
 # ---------------------------------------------------------------------
 if ("NPDE" %in% names(res_obs)) {
   npde_info <- sprintf("NPDE: mean = %.2f, SD = %.2f, %.1f %% outside -2/+2 (about 5 %% expected)",
@@ -568,6 +575,8 @@ cat("Plots saved in:", out_dir, "\n")
 # Fit per analyte and CYP2D6 group (DV / IPRED)
 # Is the urine over-prediction in AS 3 specific to urine, or does the
 # same group also misfit parent or metabolite?
+# run30 uses the all data method: values below the LOQ are
+# normal observations and stay in this table (no BLQ filter).
 # =====================================================================
 pacman::p_load(dplyr, ggplot2)
 
@@ -588,8 +597,6 @@ obs <- read_nm_table("sdtab") |>
                           labels = c("AS 0", "AS 0.5", "AS 1", "AS 1.5", "AS 2", "AS 3")),
          ratio   = DV / IPRED)                        # 1 = perfect individual fit
 
-if ("BLQ" %in% names(obs)) obs <- filter(obs, BLQ == 0)   # M3: BLQ values are not real values
-
 # Median DV/IPRED per analyte and CYP2D6 group (< 1 = model over-predicts)
 fit_tab <- obs |>
   group_by(ANALYTE, AS) |>
@@ -609,7 +616,7 @@ p_fit <- ggplot(obs, aes(x = AS, y = ratio)) +
   theme_bw(base_size = 12) +
   labs(x = "CYP2D6 activity score", y = "DV / IPRED (log scale)",
        title = paste0("run", run, " - Individual fit per analyte and CYP2D6 group"),
-       caption = "Below 1 = model over-predicts; above 1 = under-predicts. BLQ records excluded.")
+       caption = "Below 1 = model over-predicts; above 1 = under-predicts. Values below the LOQ included (all data method).")
 ggsave(file.path(out_dir, "fit_by_cyp.png"), p_fit, width = 11, height = 5, dpi = 150)
 
 # Median eGFR by CYP2D6 group: do AS 3 patients really have better kidney function?
