@@ -1,0 +1,1 @@
+C:\PsN-5.7.2-windows-64bit\PsN-5.7.2\strawberry\perl\bin/bootstrap run30_boot.mod -samples=300 -threads=11 -dir=bootstrap_dir_run30_b2 -stratify_on=CYP -seed=20261209
