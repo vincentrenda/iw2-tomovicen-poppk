@@ -1,0 +1,1133 @@
+---
+title: "Tomovicen Phase 2: EDA"
+date: today
+format:
+  html:
+    toc: false
+    toc-depth: 3
+    number-sections: true
+    code-fold: show
+    code-tools: true
+    embed-resources: true
+    fig-width: 8
+    fig-height: 4.5
+    df-print: kable
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+
+```{r}
+#| label: packages
+#| echo: false
+library(tidyverse)
+library(skimr)
+library(visdat)
+library(GGally)
+library(corrplot)
+```
+
+
+```{r}
+#| label: plot-style
+#| echo: false
+theme_set(
+  theme_test(base_size = 11) +
+    theme(
+      panel.grid.minor = element_blank(),
+      legend.position  = "bottom",
+      strip.background = element_rect(fill = "grey95")
+    )
+)
+
+col_analyte <- c("Parent (Cp)" = "#2a78d6", "Metabolite (Cm)" = "#eb6834")
+
+col_cyp <- c("0"   = "#cde2fb", "0.5" = "#86b6ef", "1" = "#5598e7",
+             "1.5" = "#2a78d6", "2"   = "#1c5cab", "3" = "#104281")
+
+col_ethnicity <- c("Asian"                     = "#2a78d6",
+                   "Black or African American" = "#eb6834",
+                   "Other"                     = "#1baf7a",
+                   "White"                     = "#eda100")
+```
+
+# the data
+
+The Projet description in summary is outlines below:
+
+- **Drug:** Tomovicen is an oral prodrug that is converted in vivo to an active
+  metabolite. It is designed to make metabolite exposure less dependent on
+  CYP2D6 variability than tamoxifen.
+- **Design:** Phase 2, adult women with hormone receptor–positive breast cancer,
+  1 mg (1000 µg) orally once daily for 3 months (100 daily doses).
+- **PK sampling at steady state (2400 h):** one pre-dose (C0) plasma sample for
+  parent (y1) and metabolite (y2), 2–10 random post-dose plasma samples, and one
+  spot urine sample for the parent (y3), with the bladder assumed empty at drug
+  intake.
+- **PD:** tumour size (TS, mm, y4) at baseline and after 100 doses. The primary
+  endpoint is the change in TS from baseline.
+
+The data dictionary:
+
+| Variable | Meaning | Unit |
+|---|---|---|
+| `ID` | patient number | none |
+| `TIME` | hours since the first dose (0 = first dose, 2400 = steady state) | hours |
+| `OBS` | the measured value; empty on dose rows | depends on `OBSID` |
+| `OBSID` | what was measured: 1 = parent in plasma, 2 = metabolite in plasma, 3 = parent in urine, 4 = tumour size; empty on dose rows | none |
+| `AMOUNT` | dose taken by mouth (always 1000); empty on measurement rows | µg |
+| `DOSES` | number of doses taken before the 2400 h visit | count |
+| `BW` | body weight | kg |
+| `SEX` | sex (0 = female, 1 = male) | none |
+| `AGE` | age | years |
+| `ALB` | albumin in the blood | g/L |
+| `CREAT` | creatinine in the blood | mg/dL |
+| `CYP_2D6` | how active the CYP2D6 enzyme is, from 0 (none) to 5 (very high) | none |
+| `ethnicity` | ethnic group | none |
+| `eGFR` | kidney function | mL/min |
+
+Units for `OBS`: plasma parent and metabolite are in µg/L (lowest measurable value 1 and 5 µg/L), urine parent is the total amount collected in µg, and tumour size is in mm.
+
+# data
+
+```{r}
+#| label: read-lines
+#| echo: false
+#
+data_file <- "/Users/nangosyah/Desktop/iw2-tomovicen-poppk-main/data/IW2_Dataset_001_2627.txt"
+
+raw_lines <- read_lines(data_file)
+header    <- str_split(raw_lines[1], " ")[[1]]
+
+header
+length(raw_lines) - 1   # number of data records
+
+# number of space-separated fields per data line
+table(str_count(raw_lines[-1], "\\S+"))
+```
+
+
+```{r}
+#| label: parse
+#| echo: false
+
+line_pattern <- str_c("^", str_dup("(\\S+) ", 12), "(.+) (\\S+)$")
+
+parsed <- str_match(raw_lines[-1], line_pattern)
+
+# lines that did not match the pattern (must be 0)
+sum(is.na(parsed[, 1]))
+
+parsed_fields <- parsed[, -1]        # drop the full-match column
+colnames(parsed_fields) <- header
+
+pkpd_raw <- parsed_fields |>
+  as_tibble() |>
+  type_convert(na = "NA")
+
+glimpse(pkpd_raw)
+```
+
+
+```{r}
+#| label: check-ethnicity
+#| echo: false
+
+count(pkpd_raw, ethnicity)
+```
+
+## derived variables
+
+- `EVENT`: a name for each row (dose, parent in plasma, and so on) instead of
+  the `OBSID` number;
+- `TAD`: hours since the steady-state dose at 2400 h. The blood samples were
+  taken at random times after this dose, so this is the time we plot them
+  against. It is empty for rows before 2400 h;
+- `LOQ`: the lowest value the lab can measure for each drug (1 µg/L for parent,
+  5 µg/L for metabolite);
+- `BLQ`: TRUE when a value is below `LOQ`;
+- `CYP_AS`: the CYP2D6 group shown as its real activity score (0, 0.5, 1, 1.5,
+  2, 3) instead of the code 0 to 5. Score 0 stays in the list even if no
+  patient has it.
+
+```{r}
+#| label: derive
+#| echo: false
+pkpd <- pkpd_raw |>
+  mutate(
+    EVENT = case_when(
+      is.na(OBSID) ~ "Dose",
+      OBSID == 1   ~ "Parent (Cp)",
+      OBSID == 2   ~ "Metabolite (Cm)",
+      OBSID == 3   ~ "Urine parent (Aurine_cum)",
+      OBSID == 4   ~ "Tumour size (TS)"
+    ),
+    TAD    = if_else(TIME >= 2400, TIME - 2400, NA_real_),
+    LOQ    = case_when(OBSID == 1 ~ 1, OBSID == 2 ~ 5),
+    BLQ    = !is.na(LOQ) & OBS < LOQ,
+    CYP_AS = factor(CYP_2D6, levels = 0:5,
+                    labels = c("0", "0.5", "1", "1.5", "2", "3"))
+  )
+```
+
+# data checkout
+
+```{r}
+#| label: record-counts
+n_records  <- nrow(pkpd)
+n_subjects <- n_distinct(pkpd$ID)
+
+c(records = n_records, subjects = n_subjects)
+
+pkpd |>
+  count(OBSID, EVENT, name = "records")
+```
+
+There is one dose record per patient, and the four observation types are present.
+Cp and Cm have the same number of records, which suggests every plasma sample was
+assayed for both.
+
+## id and tIME: grouping and order
+
+NONMEM reads records in file order and treats every change in ID as a new
+individual. We check that each ID forms one contiguous block,
+that TIME never decreases within an ID, and that no (ID, TIME, OBSID) record is
+duplicated.
+
+```{r}
+#| label: id-time-checks
+#| echo: false
+# each ID forms one block: number of runs of ID equals number of unique IDs
+length(rle(pkpd$ID)$values) == n_subjects
+
+# TIME non-decreasing within every ID
+pkpd |>
+  group_by(ID) |>
+  summarise(time_sorted = !is.unsorted(TIME)) |>
+  count(time_sorted)
+
+# duplicated records (same ID, TIME and observation type)
+pkpd |>
+  count(ID, TIME, OBSID) |>
+  filter(n > 1)
+
+# unique IDs: consecutive from 1?
+range(pkpd$ID)
+```
+
+IDs are unique and time-sorted, with no duplicate records.
+
+The record order at TIME = 0 deserves attention. The first records of patient 1:
+
+```{r}
+#| label: order-time0
+pkpd |>
+  filter(ID == 1) |>
+  select(ID, TIME, OBS, OBSID, AMOUNT, DOSES, EVENT) |>
+  head(5)
+```
+
+Within TIME = 0 the dose record comes before the baseline tumour size.
+Records at the same time are placed in the order in which events happened: a pre-dose measurement comes before the dose.
+Baseline TS is by definition pre-treatment, so in the modelling dataset it should come before the dose.
+
+## covariates: constant within each patient?
+
+```{r}
+#| label: covariate-constancy
+pkpd |>
+  group_by(ID) |>
+  summarise(across(c(BW, SEX, AGE, ALB, CREAT, CYP_2D6, ethnicity, eGFR),
+                   n_distinct)) |>
+  summarise(across(-ID, max))
+```
+
+Every covariate takes a single value per patient, so they are baseline,
+time-constant covariates. This lets us build a one-row-per-patient
+table for the population description.
+
+```{r}
+#| label: subject-table
+subj <- pkpd |>
+  distinct(ID, BW, SEX, AGE, ALB, CREAT, CYP_2D6, CYP_AS, ethnicity, eGFR)
+
+nrow(subj) == n_subjects
+```
+
+## dose records
+
+```{r}
+#| label: dose-records
+pkpd |>
+  filter(EVENT == "Dose") |>
+  count(TIME, AMOUNT, DOSES, name = "patients")
+```
+
+All `r n_subjects` patients have a single dose record at TIME = 0 with
+AMOUNT = 1000 µg and DOSES = 100. The 100 daily
+doses are not written as separate records: the dataset holds only their
+number. In NONMEM language, this regimen corresponds to one record
+with ADDL = 99 and II = 24 h (100 doses at 0, 24, …, 2376 h). 
+
+## missing values
+
+```{r}
+#| label: missing-pattern
+#| fig-height: 4
+vis_miss(pkpd_raw) +
+  labs(title = "Missing values in the raw file (rows = records)")
+```
+
+```{r}
+#| label: missing-by-type
+# number of missing values per column and record type
+pkpd |>
+  select(EVENT, OBS, OBSID, AMOUNT, DOSES, BW, AGE, ALB, CREAT,
+         CYP_2D6, ethnicity, eGFR) |>
+  pivot_longer(-EVENT, names_to = "column", values_to = "value",
+               values_transform = list(value = as.character)) |>
+  group_by(EVENT, column) |>
+  summarise(n_missing = sum(is.na(value)), .groups = "drop") |>
+  pivot_wider(names_from = column, values_from = n_missing)
+```
+
+Missing values occur only where they are expected by design: `OBS` and
+`OBSID` on dose records, `AMOUNT` and `DOSES` on observation records. No
+observation value and no covariate value is missing. There is no
+missing-covariate problem to handle in the covariate analysis.
+
+Note the coding difference with NONMEM: here missing is written as `NA`, whereas
+NONMEM needs numbers only and reads "." as 0. For the modelling
+dataset, `NA` must become "." (or an explicit MDV/EVID)
+
+## ranges and implausible values
+
+We scan the ranges for implausible values,
+such as typos (702 instead of 70.2), unit mix-ups or codes like −99.
+
+```{r}
+#| label: obs-ranges
+pkpd |>
+  filter(!is.na(OBSID)) |>
+  group_by(OBSID, EVENT) |>
+  summarise(
+    n      = n(),
+    min    = min(OBS),
+    median = median(OBS),
+    max    = max(OBS),
+    n_le_0 = sum(OBS <= 0),
+    t_min  = min(TIME),
+    t_max  = max(TIME),
+    .groups = "drop"
+  )
+```
+
+```{r}
+#| label: skim-covariates
+skim(subj |> select(-ID, -CYP_AS))
+```
+
+- All observations are positive, with no zeros or negative codes.
+- Cp (0.10–71 µg/L), Cm (8–103 µg/L), urine amount (5–650 µg, i.e. at most 65% of
+  one 1000 µg dose) and TS (28–52 mm) are each on a single plausible scale, with
+  no value orders of magnitude away from the rest. There is no sign of a unit
+  mix-up.
+- Plasma and urine samples lie between 2400 and 2424 h, so within one dosing
+  interval after the dose at 2400 h. TS is measured at 0 h and exactly 2400 h.
+- Covariate ranges are narrow and plausible: BW 57–81 kg, age 35–75 years,
+  albumin 24–36 g/L, creatinine 0.60–1.20 mg/dL, eGFR 64–129 mL/min.
+- `SEX` is 0 (female) for every patient.
+
+## values below the limit of quantification
+
+The description gives an LOQ of 1 µg/L for Cp and 5 µg/L for Cm. We keep BLQ samples and choose a method deliberately, and that
+where the BLQ samples fall matters more than their percentage.
+
+```{r}
+#| label: blq-count
+pkpd |>
+  filter(OBSID %in% c(1, 2)) |>
+  group_by(EVENT, LOQ) |>
+  summarise(
+    n_samples  = n(),
+    n_BLQ      = sum(BLQ),
+    pct_BLQ    = round(100 * mean(BLQ), 1),
+    lowest_obs = min(OBS),
+    .groups = "drop"
+  )
+```
+
+```{r}
+#| label: blq-where
+blq_where <- pkpd |>
+  filter(OBSID == 1) |>
+  mutate(TAD_window = cut(TAD, breaks = c(-0.01, 0, 2, 4, 8, 12, 18, 24),
+                          labels = c("0 (pre-dose)", "0-2", "2-4", "4-8",
+                                     "8-12", "12-18", "18-24")))
+
+blq_where |>
+  group_by(TAD_window) |>
+  summarise(n = n(), n_BLQ = sum(BLQ), pct_BLQ = round(100 * mean(BLQ), 1))
+
+blq_where |>
+  group_by(CYP_AS) |>
+  summarise(n = n(), n_BLQ = sum(BLQ), pct_BLQ = round(100 * mean(BLQ), 1))
+```
+
+- **Cm**: no sample is below its LOQ of 5 µg/L.
+- **Cp**: `r sum(pkpd$BLQ & pkpd$OBSID == 1)` samples
+  (`r round(100 * mean(pkpd$BLQ[pkpd$OBSID %in% 1]), 1)`%) are below 1 µg/L. They
+  are not coded as "BLQ" or 0: each has a numeric value below the LOQ
+  (down to 0.1 µg/L). They fall at the pre-dose time and at the end of the
+  dosing interval (18–24 h), and mostly in patients with high CYP2D6 activity
+  scores. They are therefore informative about elimination of the parent and
+  about the CYP2D6 effect, so discarding them would bias exactly what the model
+  must estimate.
+
+## continuous covariates
+
+```{r}
+#| label: table-continuous
+subj |>
+  select(BW, AGE, ALB, CREAT, eGFR) |>
+  pivot_longer(everything(), names_to = "Covariate", values_to = "value") |>
+  group_by(Covariate) |>
+  summarise(
+    n      = n(),
+    Mean   = mean(value),
+    SD     = sd(value),
+    Median = median(value),
+    Min    = min(value),
+    Max    = max(value)
+  ) |>
+  knitr::kable(digits = 2)
+```
+
+```{r}
+#| label: hist-continuous
+#| fig-height: 5
+subj |>
+  select(ID, `Body weight (kg)` = BW, `Age (years)` = AGE,
+         `Albumin (g/L)` = ALB, `Creatinine (mg/dL)` = CREAT,
+         `eGFR (mL/min)` = eGFR) |>
+  pivot_longer(-ID, names_to = "Covariate", values_to = "value") |>
+  ggplot(aes(x = value)) +
+  geom_histogram(bins = 12, fill = "#2a78d6", colour = "white") +
+  facet_wrap(~ Covariate, scales = "free_x") +
+  labs(x = NULL, y = "Number of patients",
+       title = "Distribution of the continuous covariates (one value per patient)")
+```
+
+The population is homogeneous in body size: body weight spans only 57–81 kg,
+with no very light or very heavy patients. 
+
+Age (35–75 years) is roughly symmetric
+around 58 years. Renal function is normal to mildly reduced (eGFR 64–129 mL/min).
+No patient has moderate or severe renal impairment. 
+
+Albumin (24–36 g/L) is centred around 30 g/L. 
+
+## categorical covariates
+
+```{r}
+#| label: table-categorical
+subj |>
+  count(CYP_AS, .drop = FALSE) |>
+  mutate(pct = round(100 * n / sum(n), 1)) |>
+  rename(`CYP2D6 activity score` = CYP_AS)
+
+subj |>
+  count(ethnicity) |>
+  mutate(pct = round(100 * n / sum(n), 1))
+```
+
+```{r}
+#| label: bar-categorical
+#| fig-height: 4
+#| layout-ncol: 2
+#| fig-width: 4.5
+ggplot(subj, aes(x = CYP_AS, fill = CYP_AS)) +
+  geom_bar(width = 0.7) +
+  scale_x_discrete(drop = FALSE) +
+  scale_fill_manual(values = col_cyp, drop = FALSE, guide = "none") +
+  labs(x = "CYP2D6 activity score", y = "Number of patients",
+       title = "CYP2D6 activity score")
+
+ggplot(subj, aes(x = ethnicity, fill = ethnicity)) +
+  geom_bar(width = 0.7) +
+  scale_fill_manual(values = col_ethnicity, guide = "none") +
+  scale_x_discrete(labels = c("Asian", "Black or\nAfrican American",
+                              "Other", "White")) +
+  labs(x = NULL, y = "Number of patients", title = "Ethnicity")
+```
+
+Every CYP2D6 activity score from 0.5 to
+3 is represented by 11–21 patients. Nobody has an activity score of 0, so the
+data say nothing about patients without CYP2D6 activity. The ethnicity groups
+have 13–27 patients each, and the largest group is "Other". It is not
+specified further, so it is hard to interpret.
+
+```{r}
+#| label: cyp-by-ethnicity
+subj |>
+  count(ethnicity, CYP_AS) |>
+  pivot_wider(names_from = CYP_AS, values_from = n, values_fill = 0)
+```
+
+The CYP2D6 distribution differs between ethnic groups. For example, low activity
+scores (0.5–1) are relatively common in the Asian group (8 of 13). Any apparent
+ethnicity effect on exposure may therefore partly be a CYP2D6 effect, 
+prefer the biological indicator, here genotype, over ethnicity).
+
+## covariates against covariates
+
+Correlated covariates carry overlapping information. 
+```{r}
+#| label: ggpairs
+#| fig-width: 8
+#| fig-height: 7
+subj |>
+  select(BW, AGE, ALB, CREAT, eGFR) |>
+  ggpairs(
+    lower = list(continuous = wrap("points", colour = "#2a78d6", alpha = 0.7)),
+    diag  = list(continuous = wrap("densityDiag", colour = "#2a78d6")),
+    upper = list(continuous = wrap("cor", method = "spearman", size = 3.5))
+  ) +
+  labs(title = "Continuous covariates (Spearman correlation in the upper panels)")
+```
+
+```{r}
+#| label: covariates-by-cyp
+#| fig-height: 5
+subj |>
+  select(ID, CYP_AS, `Body weight (kg)` = BW, `Age (years)` = AGE,
+         `Albumin (g/L)` = ALB, `eGFR (mL/min)` = eGFR) |>
+  pivot_longer(-c(ID, CYP_AS), names_to = "Covariate", values_to = "value") |>
+  ggplot(aes(x = CYP_AS, y = value)) +
+  geom_boxplot(outlier.shape = NA, colour = "grey50") +
+  geom_jitter(aes(colour = CYP_AS), width = 0.15, size = 1.8) +
+  scale_colour_manual(values = col_cyp, guide = "none") +
+  facet_wrap(~ Covariate, scales = "free_y") +
+  labs(x = "CYP2D6 activity score", y = NULL,
+       title = "Continuous covariates by CYP2D6 activity score")
+```
+
+- eGFR and creatinine are strongly negatively correlated (ρ ≈ −0.9) and
+  eGFR decreases with age (ρ ≈ −0.6). eGFR, creatinine and age therefore
+  carry largely the same information about renal function. They should not
+  enter the model as competing covariates on the same parameter without care.
+- Body weight and albumin are essentially unrelated to the other covariates.
+- The continuous covariates are balanced across CYP2D6 activity scores, so a
+  CYP2D6 effect will not be confounded with body size, age or renal function.
+
+## number of samples per patient
+
+```{r}
+#| label: samples-per-patient
+samples_per_patient <- pkpd |>
+  filter(OBSID %in% c(1, 2, 3, 4)) |>
+  count(ID, EVENT)
+
+samples_per_patient |>
+  group_by(EVENT) |>
+  summarise(min = min(n), median = median(n), max = max(n))
+```
+
+```{r}
+#| label: samples-hist
+#| fig-height: 3.5
+samples_per_patient |>
+  filter(EVENT == "Parent (Cp)") |>
+  ggplot(aes(x = n)) +
+  geom_bar(fill = "#2a78d6", width = 0.7) +
+  scale_x_continuous(breaks = 1:12) +
+  labs(x = "Plasma samples per patient (including the pre-dose sample)",
+       y = "Number of patients",
+       title = "Number of plasma samples per patient")
+```
+
+Each patient has 3–11 plasma samples (one pre-dose plus 2–10 post-dose, as in the
+protocol), each assayed for both Cp and Cm. There is exactly one urine sample and
+two tumour sizes per patient. The PK design is sparse to moderately rich: no
+patient has a full profile. A population (mixed-effects) approach is needed
+because the profile shape must be learned from all patients together.
+
+## when were the samples taken?
+
+```{r}
+#| label: sampling-times
+#| fig-height: 7
+pkpd |>
+  filter(OBSID %in% c(1, 3)) |>
+  mutate(ID_ordered = fct_reorder(factor(ID), TAD, .fun = length)) |>
+  ggplot(aes(x = TAD, y = ID_ordered, shape = EVENT, colour = EVENT)) +
+  geom_point(size = 1.6) +
+  scale_colour_manual(values = c("Parent (Cp)" = "#2a78d6",
+                                 "Urine parent (Aurine_cum)" = "#1baf7a")) +
+  scale_shape_manual(values = c("Parent (Cp)" = 16,
+                                "Urine parent (Aurine_cum)" = 4)) +
+  scale_x_continuous(breaks = seq(0, 24, 4)) +
+  labs(x = "Time after the dose at 2400 h (h)", y = "Patient (ordered by number of samples)",
+       colour = NULL, shape = NULL,
+       title = "Sampling times per patient within the steady-state dosing interval") +
+  theme(axis.text.y = element_blank(), axis.ticks.y = element_blank())
+```
+
+```{r}
+#| label: sampling-tad-hist
+#| fig-height: 3.5
+pkpd |>
+  filter(OBSID == 1, TAD > 0) |>
+  ggplot(aes(x = TAD)) +
+  geom_histogram(binwidth = 1, boundary = 0, fill = "#2a78d6", colour = "white") +
+  scale_x_continuous(breaks = seq(0, 24, 4)) +
+  labs(x = "Time after the dose at 2400 h (h)", y = "Number of post-dose samples",
+       title = "Post-dose plasma sampling times, pooled")
+```
+
+The post-dose samples cover the whole 24 h dosing interval. Sampling is
+thinnest in the first 2 hours, so the absorption phase and the peak are less
+well informed than the post-peak decline. Urine collection times range from
+1 to 23 h after the dose, which spreads the urine information over the interval.
+
+# concentrations against time
+
+## parent and metabolite, log and linear scale
+
+```{r}
+#| label: pk-medians
+pk_obs <- pkpd |>
+  filter(OBSID %in% c(1, 2)) |>
+  mutate(EVENT = factor(EVENT, levels = c("Parent (Cp)", "Metabolite (Cm)")))
+
+pk_medians <- pk_obs |>
+  mutate(TAD_window = cut(TAD, breaks = c(-0.01, 0, 2, 4, 6, 8, 12, 16, 20, 24))) |>
+  group_by(EVENT, TAD_window) |>
+  summarise(TAD = median(TAD), OBS = median(OBS), .groups = "drop")
+
+loq_lines <- tibble(
+  EVENT = factor(c("Parent (Cp)", "Metabolite (Cm)"),
+                 levels = c("Parent (Cp)", "Metabolite (Cm)")),
+  LOQ   = c(1, 5)
+)
+```
+
+```{r}
+#| label: pk-log
+#| fig-height: 4.5
+ggplot(pk_obs, aes(x = TAD, y = OBS, colour = EVENT)) +
+  geom_point(aes(shape = BLQ), alpha = 0.6, size = 1.6) +
+  geom_line(data = pk_medians, linewidth = 1, colour = "black") +
+  geom_hline(data = loq_lines, aes(yintercept = LOQ), linetype = "dashed") +
+  scale_y_log10() +
+  scale_x_continuous(breaks = seq(0, 24, 4)) +
+  scale_colour_manual(values = col_analyte, guide = "none") +
+  scale_shape_manual(values = c(`FALSE` = 16, `TRUE` = 1),
+                     labels = c("Above LOQ", "Below LOQ")) +
+  facet_wrap(~ EVENT) +
+  labs(x = "Time after the dose at 2400 h (h)",
+       y = "Concentration (µg/L, log scale)", shape = NULL,
+       title = "Steady-state plasma concentrations (log scale)",
+       subtitle = "Black line: median per time window; dashed: LOQ")
+```
+
+```{r}
+#| label: pk-linear
+#| fig-height: 4.5
+ggplot(pk_obs, aes(x = TAD, y = OBS, colour = EVENT)) +
+  geom_point(alpha = 0.6, size = 1.6) +
+  geom_line(data = pk_medians, linewidth = 1, colour = "black") +
+  scale_x_continuous(breaks = seq(0, 24, 4)) +
+  scale_colour_manual(values = col_analyte, guide = "none") +
+  facet_wrap(~ EVENT, scales = "free_y") +
+  labs(x = "Time after the dose at 2400 h (h)", y = "Concentration (µg/L)",
+       title = "Steady-state plasma concentrations (linear scale)",
+       subtitle = "Black line: median per time window")
+```
+
+What the plots show:
+
+- **Parent (Cp):** After the dose, Cp rises from a low pre-dose level (median
+  3 µg/L) to a peak at roughly 4–8 h (median 25–30 µg/L) and then declines.
+  The pre-dose value is far below the peak, so the parent is largely eliminated
+  within one dosing interval. On the log scale the decline after 8 h looks
+  roughly straight, so a one-compartment model with first-order absorption is
+  a reasonable starting point for the parent. The spread between
+  patients is wide and grows towards the end of the interval, where the BLQ values are.
+- **Metabolite (Cm):** Cm also rises after the dose, with a broad maximum around
+  4–12 h (median 50 µg/L), and declines more slowly: the
+  pre-dose Cm (median 20 µg/L) is still a large fraction of its peak (50 µg/L).
+  A metabolite that is formed from the parent and eliminated more slowly than the
+  parent fits this pattern, so a parent–metabolite model is needed.
+- The spread in Cm between patients is smaller than the spread in Cp.
+
+The pre-dose concentrations (C0) are clearly above zero for both analytes. That
+is consistent with steady state after 100 daily doses.
+
+## individual profiles
+
+Plots of individual profiles shows whether the population picture
+holds per patient. The first 12 patients are shown; lines join the samples of one
+patient, which is acceptable here because all samples lie within one 24 h
+interval.
+
+```{r}
+#| label: pk-individual
+#| fig-height: 7
+pk_obs |>
+  filter(ID <= 12) |>
+  ggplot(aes(x = TAD, y = OBS, colour = EVENT)) +
+  geom_line(linewidth = 0.6) +
+  geom_point(size = 1.8) +
+  geom_hline(yintercept = 1, linetype = "dashed", colour = "#2a78d6", linewidth = 0.4) +
+  scale_y_log10() +
+  scale_x_continuous(breaks = seq(0, 24, 8)) +
+  scale_colour_manual(values = col_analyte) +
+  facet_wrap(~ str_c("ID ", ID, " · AS ", CYP_AS), ncol = 4) +
+  labs(x = "Time after the dose at 2400 h (h)",
+       y = "Concentration (µg/L, log scale)", colour = NULL,
+       title = "Individual steady-state profiles, patients 1-12",
+       subtitle = "Panel title: patient and CYP2D6 activity score (AS); dashed: Cp LOQ")
+```
+
+Within patients, Cp shows the expected rise and fall, while Cm is flatter. The
+level of Cp relative to Cm differs strongly between patients: in some, Cp is
+of the same order as Cm, in others lower. 
+
+## metabolite-to-parent ratio
+
+```{r}
+#| label: ratio
+#| fig-height: 4.5
+pk_ratio <- pk_obs |>
+  select(ID, TIME, TAD, CYP_AS, EVENT, OBS) |>
+  pivot_wider(names_from = EVENT, values_from = OBS) |>
+  mutate(ratio_Cm_Cp = `Metabolite (Cm)` / `Parent (Cp)`)
+
+ggplot(pk_ratio, aes(x = TAD, y = ratio_Cm_Cp, colour = CYP_AS)) +
+  geom_point(size = 1.6, alpha = 0.8) +
+  scale_y_log10() +
+  scale_x_continuous(breaks = seq(0, 24, 4)) +
+  scale_colour_manual(values = col_cyp, drop = TRUE) +
+  labs(x = "Time after the dose at 2400 h (h)",
+       y = "Cm / Cp (log scale)", colour = "CYP2D6 activity score",
+       title = "Metabolite-to-parent concentration ratio")
+```
+
+The Cm/Cp ratio spans three orders of magnitude and is ordered by CYP2D6
+activity score at every time: the higher the activity score, the more metabolite
+relative to parent. The ratio is lowest at the time of the parent peak and highest
+at the end of the interval, as expected when the metabolite is cleared more slowly
+than the parent.
+
+# Urine
+
+The urine record (OBSID 3) is the **cumulative** amount of parent excreted from
+the dose at ~2400 h (bladder emptied at intake) until the spot sample.
+
+```{r}
+#| label: urine
+#| fig-height: 4.5
+urine <- pkpd |>
+  filter(OBSID == 3) |>
+  select(ID, TAD, Aurine = OBS, CYP_AS, eGFR)
+
+ggplot(urine, aes(x = TAD, y = Aurine, colour = CYP_AS)) +
+  geom_point(size = 2.2) +
+  scale_y_log10() +
+  scale_x_continuous(breaks = seq(0, 24, 4)) +
+  scale_colour_manual(values = col_cyp) +
+  labs(x = "Urine collection time after the dose at 2400 h (h)",
+       y = "Cumulative parent in urine (µg, log scale)",
+       colour = "CYP2D6 activity score",
+       title = "Cumulative urinary excretion of the parent")
+```
+
+The cumulative amount rises with collection time and is again ordered by CYP2D6 activity score: less parent is excreted
+unchanged when more is converted to the metabolite. At most 65% of the 1000 µg
+dose appears unchanged in urine. In the modelling dataset this needs a urine
+(output) compartment that is emptied at the time of the dose at 2400 h
+(Note: a negative CMT turns a compartment off, e.g. to empty the bladder).
+It is the only information that separates renal from metabolic elimination of the
+parent.
+
+# covariates and exposure
+
+Everyone received the same dose,so concentrations need no dose-normalisation. Exposure is summarised
+per patient by the pre-dose concentrations (C0, the only sample taken at the
+same time in every patient), the urine amount and the change in tumour size.
+
+```{r}
+#| label: subject-exposure
+trough <- pkpd |>
+  filter(OBSID %in% c(1, 2), TAD == 0) |>
+  select(ID, OBSID, OBS) |>
+  pivot_wider(names_from = OBSID, values_from = OBS, names_prefix = "C0_") |>
+  rename(Cp_C0 = C0_1, Cm_C0 = C0_2)
+
+tumour <- pkpd |>
+  filter(OBSID == 4) |>
+  mutate(VISIT = if_else(TIME == 0, "TS_base", "TS_end")) |>
+  select(ID, VISIT, OBS) |>
+  pivot_wider(names_from = VISIT, values_from = OBS) |>
+  mutate(TS_change = TS_end - TS_base,
+         TS_pct    = 100 * TS_change / TS_base)
+
+subj_exposure <- subj |>
+  left_join(trough, by = "ID") |>
+  left_join(tumour, by = "ID") |>
+  left_join(urine |> select(ID, Aurine, T_urine = TAD), by = "ID") |>
+  mutate(ratio_C0 = Cm_C0 / Cp_C0)
+
+glimpse(subj_exposure)
+```
+
+## CYP2D6 activity score
+
+```{r}
+#| label: pk-by-cyp-trellis
+#| fig-height: 6
+pk_obs |>
+  ggplot(aes(x = TAD, y = OBS, colour = CYP_AS)) +
+  geom_point(size = 1.3, alpha = 0.8) +
+  geom_hline(data = loq_lines, aes(yintercept = LOQ), linetype = "dashed") +
+  scale_y_log10() +
+  scale_x_continuous(breaks = seq(0, 24, 8)) +
+  scale_colour_manual(values = col_cyp, guide = "none") +
+  facet_grid(EVENT ~ CYP_AS, labeller = labeller(CYP_AS = label_both)) +
+  labs(x = "Time after the dose at 2400 h (h)",
+       y = "Concentration (µg/L, log scale)",
+       title = "Concentration against time, one panel per CYP2D6 activity score")
+```
+
+```{r}
+#| label: c0-by-cyp
+#| fig-height: 4.5
+subj_exposure |>
+  select(ID, CYP_AS,
+         `Parent C0 (µg/L)` = Cp_C0,
+         `Metabolite C0 (µg/L)` = Cm_C0,
+         `Cm/Cp at C0` = ratio_C0) |>
+  pivot_longer(-c(ID, CYP_AS), names_to = "Metric", values_to = "value") |>
+  mutate(Metric = fct_inorder(Metric)) |>
+  ggplot(aes(x = CYP_AS, y = value)) +
+  geom_boxplot(outlier.shape = NA, colour = "grey50") +
+  geom_jitter(aes(colour = CYP_AS), width = 0.15, size = 1.8) +
+  scale_y_log10() +
+  scale_colour_manual(values = col_cyp, guide = "none") +
+  facet_wrap(~ Metric, scales = "free_y") +
+  labs(x = "CYP2D6 activity score", y = "Value (log scale)",
+       title = "Pre-dose exposure by CYP2D6 activity score")
+```
+
+```{r}
+#| label: c0-by-cyp-table
+subj_exposure |>
+  group_by(CYP_AS) |>
+  summarise(
+    n            = n(),
+    Cp_C0_median = median(Cp_C0),
+    Cm_C0_median = median(Cm_C0),
+    ratio_median = median(ratio_C0),
+    Aurine_median = median(Aurine),
+    TS_pct_median = median(TS_pct)
+  ) |>
+  knitr::kable(digits = 2)
+```
+
+CYP2D6 activity score is the dominant source of between-patient variability
+in the data:
+
+- parent C0 falls about from AS 0.5 to AS 3, and many parent values
+  at AS 2–3 are below the LOQ;
+- metabolite C0 doubles from AS 0.5 to AS 3, a much smaller change than for
+  the parent;
+- the Cm/Cp ratio rises.
+
+This points to CYP2D6 governing the conversion of parent to metabolite
+(parent clearance through the metabolic route). 
+
+Metabolite exposure still depends on CYP2D6, but much less steeply than parent exposure. The trend is monotonic
+over the ordered categories, so CYP2D6 could be tested both as a categorical and
+as an ordered/continuous (activity score) covariate.
+
+## continuous covariates
+
+```{r}
+#| label: c0-vs-continuous
+#| fig-height: 6
+subj_exposure |>
+  select(ID, Cp_C0, Cm_C0,
+         `Body weight (kg)` = BW, `Age (years)` = AGE,
+         `Albumin (g/L)` = ALB, `eGFR (mL/min)` = eGFR) |>
+  pivot_longer(c(Cp_C0, Cm_C0), names_to = "Analyte", values_to = "C0") |>
+  pivot_longer(-c(ID, Analyte, C0), names_to = "Covariate", values_to = "value") |>
+  mutate(Analyte = if_else(Analyte == "Cp_C0", "Parent (Cp)", "Metabolite (Cm)"),
+         Analyte = factor(Analyte, levels = names(col_analyte))) |>
+  ggplot(aes(x = value, y = C0, colour = Analyte)) +
+  geom_point(size = 1.6, alpha = 0.7) +
+  geom_smooth(method = "loess", se = FALSE, colour = "black", linewidth = 0.7) +
+  scale_y_log10() +
+  scale_colour_manual(values = col_analyte, guide = "none") +
+  facet_grid(Analyte ~ Covariate, scales = "free") +
+  labs(x = NULL, y = "Pre-dose concentration (µg/L, log scale)",
+       title = "Pre-dose concentrations against continuous covariates",
+       subtitle = "Black line: loess smoother, descriptive only")
+```
+
+No strong effect of body weight, age, albumin or eGFR on pre-dose exposure is visible.
+
+A weak positive trend of parent C0 with eGFR can be seen, against the direction one would expect if renal function mattered
+for the parent. 
+
+Real covariate effects can be masked by the large CYP2D6 effect and by the narrow covariate ranges (e.g. weight
+57–81 kg), and they must be tested within the model.
+
+```{r}
+#| label: urine-vs-egfr
+#| fig-height: 4
+ggplot(subj_exposure, aes(x = eGFR, y = Aurine / T_urine, colour = CYP_AS)) +
+  geom_point(size = 2) +
+  scale_y_log10() +
+  scale_colour_manual(values = col_cyp) +
+  labs(x = "eGFR (mL/min)",
+       y = "Urine parent / collection time (µg/h, log scale)",
+       colour = "CYP2D6 activity score",
+       title = "Average urinary excretion rate of the parent against eGFR")
+```
+
+Dividing the cumulative amount by the collection time gives a rough average
+excretion rate. It shows a strong CYP2D6 ordering but no clear eGFR trend, so the
+renal part of parent elimination will have to be estimated in the model.
+
+## ethnicity
+
+```{r}
+#| label: c0-by-ethnicity
+#| fig-height: 4.5
+subj_exposure |>
+  select(ID, ethnicity, CYP_AS,
+         `Parent C0 (µg/L)` = Cp_C0, `Metabolite C0 (µg/L)` = Cm_C0) |>
+  pivot_longer(-c(ID, ethnicity, CYP_AS), names_to = "Metric", values_to = "value") |>
+  ggplot(aes(x = ethnicity, y = value)) +
+  geom_boxplot(outlier.shape = NA, colour = "grey50") +
+  geom_jitter(aes(colour = CYP_AS), width = 0.15, size = 1.8) +
+  scale_y_log10() +
+  scale_x_discrete(labels = c("Asian", "Black or\nAfr. Am.", "Other", "White")) +
+  scale_colour_manual(values = col_cyp) +
+  facet_wrap(~ Metric, scales = "free_y") +
+  labs(x = NULL, y = "Value (log scale)", colour = "CYP2D6 activity score",
+       title = "Pre-dose exposure by ethnicity, points coloured by CYP2D6")
+```
+
+Median exposure differs little between ethnic groups. Within each group the
+spread follows CYP2D6 activity score, so CYP2D6 genotype, not ethnicity, appears to explain the variability.
+
+## correlation overview
+
+```{r}
+#| label: corrplot
+#| fig-width: 7
+#| fig-height: 7
+cor_matrix <- subj_exposure |>
+  select(BW, AGE, ALB, CREAT, eGFR, CYP_2D6,
+         Cp_C0, Cm_C0, ratio_C0, Aurine, TS_base, TS_pct) |>
+  cor(method = "spearman")
+
+corrplot(cor_matrix, method = "color", type = "upper", order = "original",
+         addCoef.col = "black", number.cex = 0.7, tl.col = "black",
+         col = COL2("RdBu", 10), diag = FALSE,
+         title = "Spearman correlations: covariates, exposure and response",
+         mar = c(0, 0, 2, 0))
+```
+
+Spearman correlations are used because exposures are skewed and CYP_2D6 is
+ordinal. The matrix summarises the earlier plots: CYP_2D6 is strongly
+correlated with every exposure metric (negative with Cp C0 and urine, positive
+with Cm C0 and the ratio) and with the tumour response. The continuous covariates
+are nearly uncorrelated with exposure, and the only strong covariate–covariate
+correlations are within the renal-function block (eGFR, creatinine, age).
+
+# tumour size
+
+```{r}
+#| label: ts-summary
+tumour |>
+  summarise(
+    n               = n(),
+    TS_base_median  = median(TS_base),
+    TS_end_median   = median(TS_end),
+    change_median   = median(TS_change),
+    change_min      = min(TS_change),
+    change_max      = max(TS_change),
+    pct_median      = median(TS_pct),
+    n_shrinking     = sum(TS_change < 0)
+  )
+```
+
+```{r}
+#| label: ts-paired
+#| fig-height: 4.5
+pkpd |>
+  filter(OBSID == 4) |>
+  mutate(VISIT = if_else(TIME == 0, "Baseline", "~3 months (2400 h)"),
+         VISIT = fct_inorder(VISIT)) |>
+  ggplot(aes(x = VISIT, y = OBS, group = ID, colour = CYP_AS)) +
+  geom_line(alpha = 0.6) +
+  geom_point(size = 1.6) +
+  scale_colour_manual(values = col_cyp) +
+  labs(x = NULL, y = "Tumour size (mm)", colour = "CYP2D6 activity score",
+       title = "Tumour size at baseline and after ~100 doses",
+       subtitle = "Lines join the two measurements of one patient; nothing is observed in between")
+```
+
+```{r}
+#| label: ts-change-hist
+#| fig-height: 3.5
+ggplot(tumour, aes(x = TS_pct)) +
+  geom_histogram(binwidth = 2.5, boundary = 0, fill = "#2a78d6", colour = "white") +
+  geom_vline(xintercept = 0, linetype = "dashed") +
+  labs(x = "Change in tumour size from baseline (%)", y = "Number of patients",
+       title = "Primary endpoint: relative change in tumour size")
+```
+
+Baseline tumour size is fairly homogeneous (39–52 mm). After 3 months,
+`r sum(tumour$TS_change < 0)` of `r nrow(tumour)` tumours have shrunk, with a
+median change of `r round(median(tumour$TS_pct), 1)`% (range
+`r round(min(tumour$TS_pct), 1)` to `r round(max(tumour$TS_pct), 1)`%). Only two
+time points exist per patient. The time course of tumour shrinkage between
+baseline and 3 months is not observed, so the lines in the paired plot are not
+profiles. Any exposure–response model must be built on two
+measurements per patient.
+
+## response against exposure and covariates
+
+```{r}
+#| label: ts-vs-cyp
+#| fig-height: 4
+ggplot(subj_exposure, aes(x = CYP_AS, y = TS_pct)) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  geom_boxplot(outlier.shape = NA, colour = "grey50") +
+  geom_jitter(aes(colour = CYP_AS), width = 0.15, size = 1.8) +
+  scale_colour_manual(values = col_cyp, guide = "none") +
+  labs(x = "CYP2D6 activity score", y = "Change in tumour size (%)",
+       title = "Tumour response by CYP2D6 activity score")
+```
+
+```{r}
+#| label: ts-vs-exposure
+#| fig-height: 4.5
+subj_exposure |>
+  select(ID, CYP_AS, TS_pct,
+         `Parent C0 (µg/L)` = Cp_C0, `Metabolite C0 (µg/L)` = Cm_C0) |>
+  pivot_longer(-c(ID, CYP_AS, TS_pct), names_to = "Exposure", values_to = "value") |>
+  mutate(Exposure = fct_rev(Exposure)) |>
+  ggplot(aes(x = value, y = TS_pct)) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  geom_point(aes(colour = CYP_AS), size = 1.8) +
+  geom_smooth(method = "loess", se = FALSE, colour = "black", linewidth = 0.7) +
+  scale_x_log10() +
+  scale_colour_manual(values = col_cyp) +
+  facet_wrap(~ Exposure, scales = "free_x") +
+  labs(x = "Pre-dose concentration (log scale)", y = "Change in tumour size (%)",
+       colour = "CYP2D6 activity score",
+       title = "Tumour response against pre-dose exposure",
+       subtitle = "Black line: loess smoother")
+```
+
+```{r}
+#| label: ts-vs-baseline
+#| fig-height: 4
+ggplot(subj_exposure, aes(x = TS_base, y = TS_pct, colour = CYP_AS)) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  geom_point(size = 1.8) +
+  scale_colour_manual(values = col_cyp) +
+  labs(x = "Baseline tumour size (mm)", y = "Change in tumour size (%)",
+       colour = "CYP2D6 activity score",
+       title = "Tumour response against baseline tumour size")
+```
+
+- Tumour shrinkage is larger at higher CYP2D6 activity score (median about
+  −7% at AS 0.5 versus about −18% at AS 2–3).
+- Shrinkage increases with metabolite C0 and decreases with parent C0.
+  Since the description names the metabolite as the active moiety, the
+  metabolite is the natural exposure driver to test in the exposure–response
+  model. The opposite trend for the parent follows from the CYP2D6 link between
+  the two (low parent = high metabolite), not necessarily from a parent effect.
+- The response does not depend visibly on baseline tumour size.
+
+Because CYP2D6 drives both metabolite exposure and response, the exposure–response model must separate a genotype effect on
+exposure from a direct genotype effect on response.
+
+# Implications considered during exploration
+
+These were hypotheses from the EDA. The final model (run30) retained the reported below-limit concentrations and included CYP2D6 activity score on first-pass conversion and nonrenal clearance. The repository README documents the final modelling decisions.
+
+**Dataset preparation:**
+
+- Read the file with explicit parsing (or use a numeric ethnicity code). Convert
+  `NA` to "." or to explicit MDV/EVID flags, never to 0.
+- Code the dosing history explicitly. One option is one dose at 0 h with
+  ADDL = 99 and II = 24 h plus a dose at 2400 h. Another is a steady-state dose
+  (SS = 1, II = 24 h) at 2400 h, which assumes steady state. Either
+  way the dose at 2400 h must come after the pre-dose records at 2400 h,
+  once its timing is confirmed.
+- Place baseline TS before the dose at TIME 0.
+- Map OBSID to compartments/outputs: parent and metabolite in plasma, a urine
+  compartment for the parent that is emptied at the 2400 h dose, and TS as a
+  separate response. Use a DVID-type flag in the code.
+- Recode ethnicity as numbers. Drop SEX (constant).
+
+**Structural model:**
+
+- A parent–metabolite model with first-order absorption of the parent
+  (one-compartment as a start, from the log-linear post-peak decline), formation
+  of the metabolite from the parent, and a slower metabolite elimination.
+- Split parent elimination into a renal route (informed by the urine data)
+  and a metabolic route to the active metabolite (informed by the Cm/Cp ratio).
+  Without information on the fraction converted, only relative metabolite
+  parameters will be identifiable.
+- Sampling is thinnest during absorption, so absorption parameters will be the
+  least precise. Consider a lag time or a different absorption model only if the
+  data support it.
+
+**Censored data:**
+
+- The parent values below 1 µg/L carry information on elimination and on the
+  CYP2D6 effect. Do not discard them. Treat them as censored with the
+  M3 likelihood method.
+
+**Covariate model:**
+
+- CYP2D6 activity score is the prime candidate on the parent-to-metabolite
+  conversion (metabolic clearance), tested as categories and as an
+  ordered/continuous activity score.
+- Renal function (eGFR) is a mechanistic candidate on renal clearance of the
+  parent. Because eGFR, creatinine and age are correlated, test only one of them
+  on a given parameter.
+- Body weight and albumin can be tested, but their narrow ranges limit power
+  and extrapolation. Ethnicity should only be considered after CYP2D6 is in the
+  model.
+- No covariate is missing, so no imputation is needed. AS 0 patients and
+  patients outside the observed weight and eGFR ranges are not represented, so
+  conclusions cannot be extrapolated to them.
+
+**Exposure–response:**
+
+- The metabolite (the active moiety) is the natural exposure driver. Use
+  model-derived individual exposure (e.g. steady-state average Cm) rather than a
+  single observed concentration.
+- With only two TS measurements per patient, the response model must be simple
+  (change from baseline as a function of exposure). The time course of shrinkage
+  cannot be estimated from these data.
+- CYP2D6 affects both exposure and response, so check whether exposure
+  explains the genotype effect on response fully.
+
+## session information
+
+```{r}
+#| label: session-info
+sessionInfo()
+```
