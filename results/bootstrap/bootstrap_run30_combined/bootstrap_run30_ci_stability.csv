@@ -1,0 +1,30 @@
+"parameter","mc_noise_pct"
+"V (L)",7.7
+"KA (1/h)",5.5
+"CLR (L/h)",8.3
+"CLM (L/h)",6.7
+"VM (L)",7.4
+"Scale of ETA(V) on VM",7.3
+"CLNR AS 0.5 (L/h)",7.1
+"CLNR AS 1 (L/h)",8.3
+"CLNR AS 1.5 (L/h)",6.9
+"CLNR AS 2 (L/h)",7.3
+"CLNR AS 3 (L/h)",9.7
+"FPE AS 0.5",9.7
+"FPE AS 1",7.6
+"FPE AS 1.5",6
+"FPE AS 2",8.1
+"FPE AS 3",7.9
+"IIV V (omega2)",9.7
+"IIV CLM (omega2)",7
+"Covariance V-CLM",7.2
+"IIV FPE (omega2, logit)",10.3
+"IIV CLR (omega2)",11.8
+"Residual error parent (sigma2)",11.9
+"Residual error metabolite (sigma2)",6.8
+"CV IIV V (%)",8.4
+"CV IIV CLM (%)",6.5
+"CV IIV CLR (%)",10.3
+"Correlation V-CLM",6.9
+"CV residual parent (%)",12.8
+"CV residual metabolite (%)",6.7

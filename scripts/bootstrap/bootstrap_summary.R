@@ -11,10 +11,12 @@
 
 pacman::p_load(dplyr, tidyr, ggplot2)
 
-run <- "02"   # only line to change
+run <- "30"   # only line to change
 
+# The folder where the script looks for the PsN results
 boot_dir <- file.path("latest", paste0("bootstrap_run", run))
-out_dir  <- file.path("results", "uncertainty")
+# The folder where the script saves its results: the CI table and the histograms
+out_dir  <- file.path("results", "bootstrap", "bootstrap_run30_combined")
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 
 # ---------------------------------------------------------------------
@@ -86,6 +88,24 @@ ci <- boot_long |>
 print(as.data.frame(ci), row.names = FALSE)
 write.csv(ci, file.path(out_dir, paste0("bootstrap_run", run, "_ci.csv")), row.names = FALSE)
 
+# Stability of the 95% CI limits with this number of samples.
+# The 2.5th percentile of B samples is not one fixed rank: by chance it could
+# just as well be the value at another rank nearby (binomial uncertainty).
+# Here we look at how far each limit could move because of that.
+B    <- sum(use)                                   # number of samples used
+k_lo <- qbinom(c(0.025, 0.975), B, 0.025) / B      # plausible range for the 2.5th percentile
+k_hi <- qbinom(c(0.025, 0.975), B, 0.975) / B      # plausible range for the 97.5th percentile
+
+ci_stability <- boot_long |>
+  group_by(parameter) |>
+  summarise(ci_low  = quantile(value, 0.025),
+            ci_high = quantile(value, 0.975),
+            low_moves_by  = diff(quantile(value, k_lo)) / 2,   # +/- how much the lower limit can shift
+            high_moves_by = diff(quantile(value, k_hi)) / 2,   # +/- how much the upper limit can shift
+            .groups = "drop") |>
+  mutate(mc_noise_pct = round(100 * pmax(low_moves_by, high_moves_by) / (ci_high - ci_low)))
+print(as.data.frame(ci_stability), row.names = FALSE)
+
 # ---------------------------------------------------------------------
 # 4. Histograms: final estimate (orange) and 95% CI (dashed)
 #    Skewed histograms = asymmetric uncertainty, which the $COV
@@ -112,4 +132,4 @@ boot <- raw[raw$model != 0, ]
 sec_per_fit <- mean(boot$subprob_est_time, na.rm = TRUE)   # seconds per bootstrap fit
 hours_1000  <- sec_per_fit * 1000 / 4 / 3600               # 4 = number of threads (-threads=)
 round(c(sec_per_fit = sec_per_fit, hours_1000 = hours_1000), 1)
-## The model of the real boostrap would run for more than 37 hours
+## The model of the real boostrap (1000 samples) of run30 would run for more than 157.5 hours (2267.7 seconds per fit)

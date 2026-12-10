@@ -24,10 +24,10 @@ run <- "30"
 # The -dir= folders of the bootstraps to combine (one per seed)
 # To add more than two bootstraps, the only thing you need to do is add below
 # ,file.path("","")
-boot_dirs <- c(file.path("runs", "bootstrap_run30_seed12345"),
-               file.path("runs", "bootstrap_run30_seed67890"))
+boot_dirs <- c(file.path("results", "bootstrap", "run30_b1_200"),
+               file.path("results", "bootstrap", "run30_b2_300"))
 
-out_dir <- file.path("runs", paste0("bootstrap_run", run, "_combined"))
+out_dir <- file.path("results", "bootstrap", paste0("bootstrap_run", run, "_combined"))
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 
 # ---------------------------------------------------------------------
@@ -47,6 +47,10 @@ names(raw_list) <- basename(boot_dirs)
 
 # ---------------------------------------------------------------------
 # 2. Checks before combining
+# The checks themselves produce no output when everything is fine. 
+# The script only prints something when a check fails, and then it stops 
+# with a red error message in the R console. So if you see no error, 
+# all three checks passed.
 # ---------------------------------------------------------------------
 # a) Same columns = same model structure (same THETAs, OMEGAs, SIGMAs)
 same_cols <- sapply(raw_list, function(r) identical(names(r), names(raw_list[[1]])))

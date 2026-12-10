@@ -1,0 +1,9 @@
+"pair","overlap"
+"CLNR AS 0.5 (L/h) vs CLNR AS 1 (L/h)",TRUE
+"CLNR AS 1 (L/h) vs CLNR AS 1.5 (L/h)",TRUE
+"CLNR AS 1.5 (L/h) vs CLNR AS 2 (L/h)",FALSE
+"CLNR AS 2 (L/h) vs CLNR AS 3 (L/h)",FALSE
+"FPE AS 0.5 vs FPE AS 1",FALSE
+"FPE AS 1 vs FPE AS 1.5",FALSE
+"FPE AS 1.5 vs FPE AS 2",FALSE
+"FPE AS 2 vs FPE AS 3",FALSE
