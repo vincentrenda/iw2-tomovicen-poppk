@@ -8,38 +8,68 @@ format:
 
 <!-- To reproduce: open the repository's RStudio project and run
 source("scripts/vpc/VPC_Tom.R"). Then open this document and click Render.
-The interpretations below describe the final model with 500 replicates and seed 3026. -->
+-->
 
-The final model reproduced the median time courses of parent drug, metabolite and urinary parent drug in this study. The clearest differences appeared in the tails of the metabolite distribution and in a few CYP2D6 subgroups.
+```{r}
+#| include: false
+read_result <- function(name) {
+  read.csv(file.path("../../results/vpc", paste0(name, ".csv")))
+}
+profiles <- read_result("profiles_over_time")
+corrected <- read_result("prediction_corrected_profiles")
+plasma <- read_result("plasma_by_activity_score")
+urine <- read_result("urine_by_activity_score")
+blq <- read_result("blq_by_activity_score")
+info <- readLines("../../results/vpc/run_info.txt", n = 1)
+replicates <- as.integer(sub("Replicates: ([0-9]+).*", "\\1", info))
+bins <- c("0–8", "8–16", "16–24")
+for (tab in list(profiles, corrected)) {
+  if (!setequal(tab$bin[tab$analyte == "Urine (µg)"], bins)) {
+    stop("Run scripts/vpc/VPC_Tom.R to generate the updated urine intervals.")
+  }
+}
+inside <- function(x) x$observed >= x$low & x$observed <= x$high
+describe <- function(x) {
+  misses <- x[!inside(x), ]
+  if (nrow(misses) == 0) return("All observed percentiles fell within their bands.")
+  direction <- ifelse(misses$observed < misses$low, "below", "above")
+  details <- paste(sub(" \\(.*", "", misses$analyte), misses$percentile,
+                   paste0("(", misses$bin, ", ", direction, ")"))
+  paste0("Observed percentiles outside their bands were ",
+         paste(details, collapse = ", "), ".")
+}
+u3 <- subset(urine, score == 3)
+b3 <- subset(blq, score == 3)
+```
 
-The analysis compared observations from 80 patients with 500 simulated repetitions of the same study using the final estimates from run30. Each simulation preserved the patients’ doses, CYP2D6 activity scores and sampling times, and drew new between-patient and residual variability. The data comprised 588 parent concentrations, 588 metabolite concentrations and 80 urine measurements. Reported parent concentrations below the quantification limit were retained.
+The analysis compared observations from 80 patients with `r replicates` simulated repetitions of the same study using the final estimates from run30. Each simulation preserved the patients’ doses, CYP2D6 activity scores and sampling times, and drew new between-patient and residual variability. The data comprised 588 parent concentrations, 588 metabolite concentrations and 80 urine measurements. Reported parent concentrations below the quantification limit were retained.
 
 ## Plasma concentrations and urinary recovery over time
 
 ![Observed percentiles and their simulated intervals by time and analyte.](../../results/vpc/profiles_over_time.png){fig-alt="Three panels show parent concentration, metabolite concentration and urinary amount against hours after dosing."}
 
-The three panels follow parent and metabolite concentrations in plasma and the cumulative amount of unchanged parent drug in urine around the study dose at hour 2400. Grey points are individual measurements, the red line is the observed median, and dashed blue lines mark the observed 10th and 90th percentiles. The matching bands span the central 95% of each percentile across the simulated studies. All three observed medians stayed within their bands, as did the outer percentiles for parent drug and urine. For the metabolite, the model placed the upper end of the concentration distribution too high before dosing and the lower end too low at 0–4 and 8–12 hours. It therefore captured the typical metabolite profile more closely than the extremes at those times.
+The three panels follow parent and metabolite concentrations in plasma and the cumulative amount of unchanged parent drug in urine around the study dose at hour 2400. Grey points are individual measurements, the red line is the observed median, and dashed blue lines mark the observed 10th and 90th percentiles. The matching bands span the central 95% of each percentile across the simulated studies. The three urine windows (0–8, 8–16 and 16–24 hours) contain 22, 29 and 29 collections. `r describe(profiles)` A percentile below its band indicates that the model predicted a higher value at that part of the distribution.
 
 ## Prediction-corrected profiles
 
 ![Prediction-corrected percentiles for plasma concentrations and cumulative urinary recovery.](../../results/vpc/prediction_corrected_profiles.png){fig-alt="Observed and simulated profiles after adjustment for differences in expected values within each time bin."}
 
-The prediction-corrected profiles put observed and simulated measurements on a common scale within each time bin, accounting for differences in the concentrations or amounts the model expects for individual samples. After this adjustment, all three observed percentiles for parent and metabolite lay within their corresponding simulation bands. This suggests that the model captured the spread of plasma concentrations once differences in expected values were taken into account. For urine at 18–24 hours, the corrected 10th percentile was 362.6 µg, just above the upper limit of 362.3 µg. With 18 urine samples in that bin, this small difference gives little evidence of a systematic late bias.
+The prediction-corrected profiles put observed and simulated measurements on a common scale within each time bin, accounting for differences in the concentrations or amounts the model expects for individual samples. The urine correction uses the median population prediction within each eight-hour window. `r describe(corrected)` Departures that persist after correction indicate where differences in expected values within a bin may be insufficient to explain the observed pattern.
 
 ## Plasma concentrations by CYP2D6 activity score
 
 ![Observed plasma medians by time and CYP2D6 activity score.](../../results/vpc/plasma_by_activity_score.png){fig-alt="Columns represent the five activity scores and rows show parent and metabolite concentrations."}
 
-Each column compares observed median plasma concentrations with the model’s 95% simulation bands for one CYP2D6 activity score. Across both analytes and all sampling periods, 35 of the 40 observed medians fell within their bands. The clearest repeated difference occurred at score 1, where the model underestimated median metabolite concentration both before dosing and during the first four hours. At score 3, it overestimated the metabolite median at 12–24 hours. Two parent medians also sat slightly above their bands, at score 0.5 during 0–4 hours and score 1.5 during 4–12 hours. These differences identify specific groups and times where the pooled plasma profiles give an incomplete picture.
+Each column compares observed median plasma concentrations with the model’s 95% simulation bands for one CYP2D6 activity score. Across both analytes and all sampling periods, `r sum(inside(plasma))` of the `r nrow(plasma)` observed medians fell within their bands. Comparing neighbouring time periods within each score helps distinguish repeated underprediction or overprediction from an isolated departure.
 
 ## Median urinary recovery by CYP2D6 activity score
 
 ![Observed and simulated group medians for the cumulative amount of unchanged parent drug in urine.](../../results/vpc/urine_by_activity_score.png){fig-alt="Observed and simulated median urinary recovery decreases across the five activity scores."}
 
-Each red dot is a group’s median amount of unchanged parent drug recovered in urine up to sampling. The open blue circle and bar show the typical simulated group median and its 95% interval, using each patient’s actual collection time. Observed recovery decreased from 494 µg at activity score 0.5 to 48.1 µg at score 3, and all five group medians fell within their intervals. Among the 12 patients at score 3, the simulated median was 57.0 µg (95% interval 46.1–69.4 µg). The model reproduced the decline in recovery across activity scores, although it tended to predict more parent drug in urine than was observed in the highest-score group.
+Each red dot is a group’s median amount of unchanged parent drug recovered in urine up to sampling. The open blue circle and bar show the typical simulated group median and its 95% interval, using each patient’s actual collection time. Observed recovery decreased from 494 µg at activity score 0.5 to 48.1 µg at score 3, and `r sum(inside(urine))` of five observed medians fell inside their simulation intervals. Among the 12 patients at score 3, the simulated median was `r round(u3$sim_median, 1)` µg (95% interval `r round(u3$low, 1)`–`r round(u3$high, 1)` µg), compared with 48.1 µg observed.
 
 ## Parent samples below the quantification limit
 
 ![Observed and simulated percentages of parent samples below 1 µg/L by activity score.](../../results/vpc/blq_by_activity_score.png){fig-alt="The observed percentage rises most sharply at activity score 3 and stays inside the simulated interval."}
 
-The red points show the percentage of parent plasma samples below the assay limit of 1 µg/L in each CYP2D6 group. The dashed line shows the median percentage across simulations and the grey band gives its 95% interval. Patients contributed repeated measurements, so these percentages describe the frequency of low samples. At score 3, 32 of 95 samples (33.7%) were below the limit, close to the simulated median of 34.7% (95% interval 29.5–40.0%). The observed percentage fell inside the band at every score, indicating that the model captured the marked increase in very low parent concentrations in the highest-score group.
+The red points show the percentage of parent plasma samples below the assay limit of 1 µg/L in each CYP2D6 group. The dashed line shows the median percentage across simulations and the grey band gives its 95% interval. Patients contributed repeated measurements, so these percentages describe the frequency of low samples. At score 3, 32 of 95 samples (33.7%) were below the limit, compared with a simulated median of `r round(100 * b3$sim_median, 1)`% (95% interval `r round(100 * b3$low, 1)`–`r round(100 * b3$high, 1)`%). The observed frequency fell within the simulated interval in `r sum(inside(blq))` of five groups.
