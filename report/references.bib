@@ -1,0 +1,154 @@
+% ---- Project sources (repository files) ------------------------------------
+
+@misc{runlog,
+  author       = {{IW2 team}},
+  title        = {Tomovicen {Phase 2} population {PK} and exposure--response: run log and key modelling decisions},
+  year         = {2026},
+  howpublished = {Repository file README.md}
+}
+
+@misc{dataset,
+  author       = {{IW2 teaching team}},
+  title        = {{IW2} teaching dataset and {NONMEM} analysis data dictionary},
+  year         = {2026},
+  howpublished = {data/IW2\_Dataset\_001\_2627.txt and data/IW2\_NONMEM\_data\_dictionary.pdf}
+}
+
+@misc{iw1,
+  author       = {{IW1 team}},
+  title        = {Tomovicen {Phase 1} intravenous and oral crossover: noncompartmental analysis},
+  year         = {2026},
+  howpublished = {reference/IW1/PMX001\_dashboard\_IW1.qmd}
+}
+
+@misc{eda,
+  author       = {{IW2 team}},
+  title        = {Tomovicen exploratory data analysis},
+  year         = {2026},
+  howpublished = {scripts/eda/01\_explore.R and scripts/eda/tomovicen\_EDA.qmd}
+}
+
+@misc{vpc,
+  author       = {{IW2 team}},
+  title        = {Visual and prediction-corrected visual predictive checks of the final model},
+  year         = {2026},
+  howpublished = {scripts/vpc/VPC\_Tom.R, scripts/vpc/predictive\_checks.qmd and results/vpc/}
+}
+
+@misc{bootstrap,
+  author       = {{IW2 team}},
+  title        = {Stratified nonparametric bootstrap of the final {PK} model, first 200 resamples},
+  year         = {2026},
+  howpublished = {results/bootstrap/run30\_b1\_200/}
+}
+
+% ---- Literature ---------------------------------------------------------------
+
+@manual{nonmem,
+  author       = {Beal, Stuart L. and Sheiner, Lewis B. and Boeckmann, Alison J. and Bauer, Robert J.},
+  title        = {{NONMEM} 7 Users Guides},
+  organization = {ICON Development Solutions},
+  address      = {Gaithersburg, MD},
+  year         = {1989–2024}
+}
+
+@article{psn,
+  author  = {Lindbom, Lars and Pihlgren, Pontus and Jonsson, E. Niclas},
+  title   = {{PsN-Toolkit}---a collection of computer intensive statistical methods for non-linear mixed effect modeling using {NONMEM}},
+  journal = {Computer Methods and Programs in Biomedicine},
+  year    = {2005},
+  volume  = {79},
+  pages   = {241--257}
+}
+
+@manual{rcore,
+  author       = {{R Core Team}},
+  title        = {R: A Language and Environment for Statistical Computing, version 4.5.1},
+  organization = {R Foundation for Statistical Computing},
+  address      = {Vienna, Austria},
+  year         = {2025}
+}
+
+@article{caudle2020,
+  author  = {Caudle, Kelly E. and Sangkuhl, Katrin and Whirl-Carrillo, Michelle and others},
+  title   = {Standardizing {CYP2D6} genotype to phenotype translation: consensus recommendations from the {Clinical Pharmacogenetics Implementation Consortium} and {Dutch Pharmacogenetics Working Group}},
+  journal = {Clinical and Translational Science},
+  year    = {2020},
+  volume  = {13},
+  pages   = {116--124}
+}
+
+@article{bergstrand2009,
+  author  = {Bergstrand, Martin and Karlsson, Mats O.},
+  title   = {Handling data below the limit of quantification in mixed effect models},
+  journal = {The AAPS Journal},
+  year    = {2009},
+  volume  = {11},
+  pages   = {371--380},
+  doi     = {10.1208/s12248-009-9112-5}
+}
+
+@article{jonsson1998,
+  author  = {Jonsson, E. Niclas and Karlsson, Mats O.},
+  title   = {Automated covariate model building within {NONMEM}},
+  journal = {Pharmaceutical Research},
+  year    = {1998},
+  volume  = {15},
+  pages   = {1463--1468}
+}
+
+@article{savic2009,
+  author  = {Savic, Radojka M. and Karlsson, Mats O.},
+  title   = {Importance of shrinkage in empirical {Bayes} estimates for diagnostics: problems and solutions},
+  journal = {The AAPS Journal},
+  year    = {2009},
+  volume  = {11},
+  pages   = {558--569}
+}
+
+@article{brendel2006,
+  author  = {Brendel, Karl and Comets, Emmanuelle and Laffont, C{\'e}line and Laveille, Christian and Mentr{\'e}, France},
+  title   = {Metrics for external model evaluation with an application to the population pharmacokinetics of gliclazide},
+  journal = {Pharmaceutical Research},
+  year    = {2006},
+  volume  = {23},
+  pages   = {2036--2049}
+}
+
+@article{nguyen2017,
+  author  = {Nguyen, Thi Huyen Tram and Mouksassi, Mohamad-Samer and Holford, Nick and others},
+  title   = {Model evaluation of continuous data pharmacometric models: metrics and graphics},
+  journal = {CPT: Pharmacometrics \& Systems Pharmacology},
+  year    = {2017},
+  volume  = {6},
+  pages   = {87--109},
+  doi     = {10.1002/psp4.12161}
+}
+
+@article{bergstrand2011,
+  author  = {Bergstrand, Martin and Hooker, Andrew C. and Wallin, Johan E. and Karlsson, Mats O.},
+  title   = {Prediction-corrected visual predictive checks for diagnosing nonlinear mixed-effects models},
+  journal = {The AAPS Journal},
+  year    = {2011},
+  volume  = {13},
+  pages   = {143--151},
+  doi     = {10.1208/s12248-011-9255-z}
+}
+
+@article{claret2009,
+  author  = {Claret, Laurent and Girard, Pascal and Hoff, Paulo M. and others},
+  title   = {Model-based prediction of phase {III} overall survival in colorectal cancer on the basis of phase {II} tumor dynamics},
+  journal = {Journal of Clinical Oncology},
+  year    = {2009},
+  volume  = {27},
+  pages   = {4103--4108}
+}
+
+@article{zhang2003,
+  author  = {Zhang, Liping and Beal, Stuart L. and Sheiner, Lewis B.},
+  title   = {Simultaneous vs. sequential analysis for population {PK/PD} data {I}: best-case performance},
+  journal = {Journal of Pharmacokinetics and Pharmacodynamics},
+  year    = {2003},
+  volume  = {30},
+  pages   = {387--404}
+}

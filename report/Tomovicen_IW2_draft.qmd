@@ -1,0 +1,759 @@
+---
+title: "Population pharmacokinetics and tumour response to oral tomovicen"
+subtitle: "A Phase 2 study in women with hormone receptor–positive breast cancer"
+author:
+  - Vincent
+  - Selma
+  - Stan
+  - Tom Wellard Nangosyah
+date: 2026-12-10
+date-format: "MMMM YYYY"
+bibliography: references.bib
+link-citations: true
+number-sections: true
+crossref:
+  fig-prefix: Figure
+  tbl-prefix: Table
+  sec-prefix: Section
+format:
+  docx:
+    reference-doc: report-style.docx
+    toc: false
+    fig-dpi: 300
+execute:
+  echo: false
+  warning: false
+  message: false
+knitr:
+  opts_chunk:
+    dev: png
+---
+
+<!--
+Render in R from the repository root:   quarto::quarto_render("report/Tomovicen_IW2_draft.qmd")
+or press Render in Positron. Everything below is computed from the files in data/, runs/ and results/.
+Format (report-style.docx, built by scripts/report/make_reference_docx.R): A4, Aptos 11 pt,
+1.5 line spacing, 2.5 cm margins, page numbers.
+Page limits: Introduction 1, Methods 3, Results 3, Discussion 3 pages. Tables and figures (10 in
+total) each sit on their own page and do not count towards these limits.
+TODO before submission: add surnames to the author list.
+-->
+
+```{r}
+#| label: setup
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(patchwork)
+library(flextable)
+
+root <- ".."                                   # the report is rendered from report/
+path <- function(...) file.path(root, ...)
+
+# Word style template (A4, Aptos 11 pt, 1.5 spacing, 2.5 cm margins); built in R if missing
+if (!file.exists("report-style.docx")) {
+  source(path("scripts/report/make_reference_docx.R"))
+  make_reference_docx("report-style.docx")
+}
+
+# ---- Labels and colours ------------------------------------------------------
+as_levels <- c("0.5", "1", "1.5", "2", "3")
+as_pal <- c("0.5" = "#453565", "1" = "#376490", "1.5" = "#178276",
+            "2" = "#be812f", "3" = "#ae4b55")
+eth_lab <- c("White", "Black or African American", "Asian", "Other")
+theme_set(theme_bw(base_size = 9) +
+            theme(panel.grid.minor = element_blank(),
+                  strip.background = element_rect(fill = "grey92"),
+                  legend.position = "bottom",
+                  plot.tag = element_text(face = "bold")))
+
+# ---- Table style -------------------------------------------------------------
+set_flextable_defaults(font.family = "Aptos", font.size = 9, padding = 2,
+                       theme_fun = theme_booktabs, line_spacing = 1)
+ft <- function(x, widths = NULL, size = 9) {
+  x <- x |> fontsize(size = size, part = "all") |> bold(part = "header") |>
+    valign(valign = "top", part = "body")
+  if (is.null(widths)) fit_to_width(autofit(x), 6.3) else width(x, width = widths)
+}
+mn  <- function(s) gsub("-", "\u2212", s)            # typographic minus sign
+fmt <- function(x, d = 3) {
+  out <- formatC(x, format = "g", digits = d, flag = "#") |> sub(pattern = "\\.$", replacement = "")
+  out[abs(x) < 1e-4 & x != 0] <- "<0.0001"
+  mn(out)
+}
+sgn <- function(x, d = 2) ifelse(abs(x) < 0.5 * 10^-d, sprintf(paste0("%.", d, "f"), 0),
+                                 mn(sprintf(paste0("%+.", d, "f"), x)))
+
+# ---- NONMEM output readers ---------------------------------------------------
+read_ext <- function(run) {
+  l <- readLines(path("runs", paste0(run, ".ext")))
+  start <- max(grep("^TABLE NO", l))              # last estimation step
+  d <- read.table(text = l[(start + 1):length(l)], header = TRUE, check.names = FALSE)
+  est <- unlist(d[d$ITERATION == -1e9, -1])
+  se  <- if (any(d$ITERATION == -1000000001)) unlist(d[d$ITERATION == -1000000001, -1])
+  list(est = est, se = se, ofv = unname(est["OBJ"]))
+}
+read_shrink <- function(run) {
+  l <- readLines(path("runs", paste0(run, ".lst")))
+  get <- function(key) {
+    x <- tail(grep(key, l, fixed = TRUE, value = TRUE), 1)
+    as.numeric(strsplit(trimws(sub(key, "", x, fixed = TRUE)), "\\s+")[[1]])
+  }
+  list(eta = get("ETASHRINKSD(%)"), eps = get("EPSSHRINKSD(%)"))
+}
+read_tab <- function(file) read.table(path("runs", file), skip = 1, header = TRUE)
+
+# ---- Figure export -------------------------------------------------------------
+# Each report figure is also saved to figures/report/ (PNG, 300 dpi, same size as in the report)
+fig_dir <- path("figures/report")
+dir.create(fig_dir, recursive = TRUE, showWarnings = FALSE)
+save_fig <- function(p, name, width = 7, height = 7.5) {
+  ggsave(file.path(fig_dir, paste0(name, ".png")), p, width = width, height = height,
+         dpi = 300, bg = "white")
+  p
+}
+
+pk_runs <- c(sprintf("run%02d", 1:32), sprintf("run%d_2", 30:36))
+ofv <- vapply(pk_runs, function(r) read_ext(r)$ofv, numeric(1))
+dofv <- function(run, ref) sgn(ofv[[run]] - ofv[[ref]])
+
+# ---- Data ---------------------------------------------------------------------
+nm <- read.csv(path("data/IW2_NONMEM.csv"))
+subj <- nm |> group_by(ID) |> slice(1) |> ungroup() |>
+  mutate(AS = factor(as_levels[CYP], as_levels),
+         Ethnicity = factor(eth_lab[ETHN], eth_lab))
+obs <- nm |> filter(EVID == 0) |>
+  mutate(AS = factor(as_levels[CYP], as_levels), TAD = TIME - 2400,
+         Analyte = factor(CMT, 2:5, c("Parent", "Metabolite", "Urine", "Tumour")))
+n_obs <- table(obs$Analyte)
+n_blq <- sum(obs$Analyte == "Parent" & obs$BLQ == 1)
+tumour <- obs |> filter(Analyte == "Tumour") |> arrange(ID, TIME) |>
+  group_by(ID, AS) |> summarise(TS0 = first(DV), TS100 = last(DV), .groups = "drop") |>
+  mutate(PCHG = 100 * (TS100 / TS0 - 1))
+# Per-patient geometric mean metabolite/parent ratio (samples with quantifiable parent)
+ratio <- obs |> filter(Analyte %in% c("Parent", "Metabolite")) |>
+  select(ID, TIME, AS, Analyte, DV, BLQ) |>
+  pivot_wider(names_from = Analyte, values_from = c(DV, BLQ)) |>
+  filter(BLQ_Parent == 0) |>
+  group_by(ID, AS) |> summarise(r = exp(mean(log(DV_Metabolite / DV_Parent))), .groups = "drop")
+
+# ---- Final PK model (run30) and bootstrap --------------------------------------
+fin <- read_ext("run30")
+shr <- read_shrink("run30")
+boot <- read.csv(path("results/bootstrap/run30_b1_200/raw_results_run30_boot.csv"),
+                 check.names = FALSE)
+boot_ok <- subset(boot, model > 0 & minimization_successful == 1)
+# Bootstrap parameter columns follow the .ext order: THETA1-16, OMEGA, SIGMA
+boot_par <- boot_ok[, 21:44]
+names(boot_par) <- c(paste0("THETA", 1:16), "OMEGA(1,1)", "OMEGA(2,1)", "OMEGA(2,2)",
+                     "OMEGA(3,3)", "OMEGA(4,4)", "SIGMA(1,1)", "SIGMA(2,2)", "SIGMA(3,3)")
+```
+
+**Advanced Master in Pharmacometrics · UCLouvain and KU Leuven · 2026–2027**
+
+**Author contributions.** Vincent developed the structural and base model (runs 01–23), checked fits and ran the long jobs. Selma developed the covariate model (runs 24–31, stepwise covariate modelling) and the exposure–response model. Stan prepared the bootstrap, the goodness-of-fit scripts and the comparison with Phase 1. Tom conducted the exploratory data analysis and the visual predictive checks. All authors contributed to the Phase 3 discussion and to this report [@runlog].
+
+{{< pagebreak >}}
+
+# Abstract {.unnumbered}
+
+**Background.** Tomovicen is an oral prodrug whose active metabolite is formed by CYP2D6. We characterised how its conversion and elimination vary with the CYP2D6 activity score and whether metabolite exposure is associated with tumour shrinkage.
+**Methods.** Eighty women received 1 mg orally once daily for 100 days. Parent and metabolite plasma concentrations and one cumulative urinary amount of unchanged parent per patient were modelled jointly with nonlinear mixed-effects modelling in NONMEM. Individual steady-state average concentrations were then related to tumour diameter at day 100.
+**Results.** A one-compartment parent model with first-pass conversion to the metabolite, renal and nonrenal parent clearance, and a one-compartment metabolite model described the data. The activity score was the only covariate retained: the typical fraction converted on first pass rose from 0.34 at score 0.5 to 0.86 at score 3, and nonrenal parent clearance from 0.08 to 0.93 L/h. Visual predictive checks reproduced plasma profiles and the frequency of parent concentrations below the quantification limit; urinary recovery tended to be overpredicted at score 3. Each 10 µg/L higher average metabolite concentration was associated with 3.9 percentage points more tumour shrinkage.
+**Conclusions.** CYP2D6 activity determines the balance between parent and active metabolite exposure, and metabolite exposure is associated with response. The single dose level and two tumour assessments limit inference about dose individualisation; a dose-ranging study stratified by activity score is proposed.
+
+{{< pagebreak >}}
+
+```{=openxml}
+<w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val="Table of Contents"/><w:docPartUnique/></w:docPartObj></w:sdtPr><w:sdtContent><w:p><w:pPr><w:pStyle w:val="TOCHeading"/></w:pPr><w:r><w:t xml:space="preserve">Table of contents</w:t></w:r></w:p><w:p><w:r><w:fldChar w:fldCharType="begin" w:dirty="true"/><w:instrText xml:space="preserve"> TOC \o "1-2" \h \z \u </w:instrText><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>Right-click and choose Update Field to show the table of contents.</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p></w:sdtContent></w:sdt>
+```
+
+{{< pagebreak >}}
+
+# Introduction {#sec-intro}
+
+## Background
+
+Tomovicen is an oral prodrug studied in women with hormone receptor–positive breast cancer. It is converted by CYP2D6 to an active metabolite. CYP2D6 function differs between patients and is summarised by the genotype-derived activity score, from 0 (no function) to 3 (ultrarapid metabolism) [@caudle2020]. Conversion can occur before the parent reaches the systemic circulation, which reduces the amount of parent entering plasma, and after systemic entry, in competition with renal excretion of unchanged parent. A patient with low parent concentrations may therefore have substantial exposure to the active metabolite.
+
+In an earlier crossover study, 12 subjects received a single 500 mg oral dose and an intravenous infusion. Mean oral bioavailability was approximately 69% and the oral and intravenous terminal half-lives were similar (6.4 and 6.5 h), which argues against absorption-limited (flip-flop) kinetics [@iw1]. The present Phase 2 study used a much lower repeated oral dose and measured both analytes and urinary recovery.
+
+## Objectives
+
+The primary objective was to characterise how tomovicen is converted and eliminated in Phase 2 patients and whether active-metabolite exposure relates to tumour response. Specifically, we addressed four questions:
+
+- **Metabolite formation:** How much active metabolite is formed before the parent reaches the systemic circulation, and how much after systemic entry?
+- **Patient characteristics:** Does the CYP2D6 activity score, or another patient characteristic, explain differences in these processes?
+- **Predictive performance:** Does the final model reproduce plasma concentrations and urinary recovery across activity scores?
+- **Exposure and response:** Is average metabolite exposure associated with tumour size change over 100 days, and what does this imply for further development?
+
+## Data description
+
+Eighty women received tomovicen 1 mg orally every 24 hours for 100 days. The pharmacokinetic (PK) visit started at the 101st dose (hour 2400). Parent and metabolite plasma concentrations were measured before that dose and over the following 24 hours. Each patient provided one cumulative urine collection of unchanged parent, from the dose to an individual collection time. Tumour diameter was measured at baseline and at day 100. Available covariates were CYP2D6 activity score (0.5, 1, 1.5, 2 or 3), body weight, age, albumin, serum creatinine, estimated glomerular filtration rate (eGFR) and ethnicity. The lower limits of quantification (LLOQ) were 1 µg/L for parent and 5 µg/L for metabolite [@dataset].
+
+{{< pagebreak >}}
+
+# Methods {#sec-methods}
+
+## Exploratory data analysis
+
+Concentration–time profiles, trough concentrations, the within-patient metabolite-to-parent concentration ratio, urinary recovery against collection time and tumour change were examined graphically and stratified by activity score. Covariate distributions and correlations were summarised to identify collinear covariates before covariate testing [@eda].
+
+## Data handling
+
+Parent concentrations below the LLOQ (BLQ) were reported numerically in the dataset. Because these values were concentrated in patients with the highest activity score, discarding them (method M1) would bias that group towards higher concentrations. They were therefore retained (all-data method). The likelihood-based M3 method was fitted as a sensitivity analysis on the base model [@bergstrand2009]. No patients or observations were excluded.
+
+## Model development strategy
+
+Models were estimated by first-order conditional estimation with interaction (FOCE-I) [@nonmem]. The model was built stepwise: parent alone, then the metabolite, then urine, then the random-effect and covariate structure. Each step changed one feature. Nested models were compared with the likelihood ratio test: a decrease in the objective function value (OFV) of 3.84 for one added parameter corresponds to *p* < 0.05. Acceptance also required plausible estimates, a successful covariance step with relative standard errors (RSE) below 50% for structural parameters, and improved goodness-of-fit plots. Non-nested models were compared by the Akaike information criterion (AIC).
+
+## Structural model
+
+Absorbed drug leaves the gut depot (amount $A_1$) with first-order rate constant $k_a$. A fraction $F_{PE}$ is converted presystemically and enters the metabolite compartment ($A_3$) directly; the remainder enters the parent compartment ($A_2$). Systemic parent is cleared renally ($CL_R$, to the urine compartment $A_4$) or nonrenally ($CL_{NR}$). All nonrenal clearance is assumed to form the measured metabolite, which is cleared with clearance $CL_M$:
+
+$$
+\begin{aligned}
+\frac{dA_1}{dt} &= -k_a A_1 \\
+\frac{dA_2}{dt} &= (1-F_{PE})\,k_a A_1 - \frac{CL_{NR} + CL_R}{V}\,A_2 \\
+\frac{dA_3}{dt} &= F_{PE}\,k_a A_1 + \frac{CL_{NR}}{V}\,A_2 - \frac{CL_M}{V_M}\,A_3 \\
+\frac{dA_4}{dt} &= \frac{CL_R}{V}\,A_2
+\end{aligned}
+$$
+
+with $C_P = A_2/V$, $C_M = A_3/V_M$ and the cumulative urinary amount $A_e = A_4$, reset at the start of collection. Because neither bioavailability nor the fraction of nonrenal clearance forming the metabolite can be identified from oral data, volumes and clearances are apparent values. Linear kinetics were assumed because Phase 1 intravenous profiles declined log-linearly at concentrations about 1000-fold higher [@iw1]. The system was solved with the general linear routine ADVAN7, which gave the same OFV as a differential-equation solver in a fraction of the time [@runlog]. A second parent compartment, an absorption lag time and absorption slower than elimination were tested.
+
+## Statistical model
+
+Between-subject variability (BSV) was described by exponential random effects, with $\eta \sim N(0,\Omega)$:
+
+$$
+\begin{aligned}
+V_i &= \theta_V\, e^{\eta_{1i}}, \qquad V_{M,i} = \theta_{V_M}\, e^{\theta_{s}\,\eta_{1i}}, \qquad CL_{M,i} = \theta_{CL_M}\, e^{\eta_{2i}}, \qquad CL_{R,i} = \theta_{CL_R}\, e^{\eta_{4i}} \\
+\operatorname{logit}(F_{PE,i}) &= \operatorname{logit}\!\left(\theta_{F_{PE},AS(i)}\right) + \eta_{3i}
+\end{aligned}
+$$
+
+The logit transformation keeps each individual $F_{PE}$ between 0 and 1. $V$ and $V_M$ share one random effect scaled by $\theta_s$ because separate effects were almost perfectly correlated, and $\eta_1$ and $\eta_2$ are correlated. Residual error was proportional for each outcome, $Y_{ij} = \hat{Y}_{ij}(1 + \varepsilon_{ij})$, because an additive model fitted much worse and a combined model added nothing. With one urine sample per patient, BSV in $CL_R$ and urine residual error cannot be estimated together, so the urine error was fixed at a coefficient of variation (CV) of 20%, a plausible assay and collection error.
+
+## Covariate model
+
+Because CYP2D6 forms the metabolite, the activity score was tested first, on $F_{PE}$ and $CL_{NR}$, with one typical value per score. This coding keeps $F_{PE}$ within its bounds and does not impose a shape on the relationship. Continuous covariates were then screened by stepwise covariate modelling (SCM) with power relationships, forward inclusion at *p* < 0.05 and backward elimination at *p* < 0.01 [@jonsson1998; @psn]: body weight on $V$, $V_M$ and $CL_M$; age on $CL_M$ and $CL_R$; and eGFR on $CL_R$. Ethnicity was tested separately on $F_{PE}$.
+
+## Model evaluation
+
+Goodness of fit was assessed with observations against population (PRED) and individual (IPRED) predictions, conditional weighted residuals (CWRES) and normalised prediction distribution errors (NPDE) [@brendel2006; @nguyen2017], interpreting individual-level diagnostics in light of η-shrinkage [@savic2009]. Visual predictive checks (VPC) simulated 1,000 replicates of the study with the final estimates, keeping doses, sampling times and activity scores. The observed 10th, 50th and 90th percentiles were compared with the 95% intervals of the simulated percentiles. Because activity score strongly affects concentrations, prediction-corrected VPCs (pcVPC) were also produced [@bergstrand2011]. Medians and the BLQ fraction were checked per activity score [@vpc]. Parameter uncertainty was assessed by a nonparametric bootstrap (200 resamples, stratified by activity score) [@psn; @bootstrap].
+
+## Exposure–response analysis
+
+A sequential approach was used [@zhang2003]: tumour size does not affect PK, and η-shrinkage was low on the clearances that determine exposure. Individual steady-state average concentrations over the dosing interval $\tau$ = 24 h were derived from the empirical Bayes estimates for a dose $D$ of 1000 µg:
+
+$$
+C_{avg,P} = \frac{D\,(1-F_{PE})}{(CL_{NR}+CL_R)\,\tau}, \qquad
+C_{avg,M} = \frac{D\left[F_{PE} + (1-F_{PE})\dfrac{CL_{NR}}{CL_{NR}+CL_R}\right]}{CL_M\,\tau}
+$$
+
+As all patients received 100 doses, these are equivalent to cumulative exposure. Tumour diameter (mm) was modelled as
+
+$$
+TS_i(0) = BASE_i = \theta_{BASE}\,e^{\eta_i}, \qquad TS_i(100\,\text{d}) = BASE_i\,(1 + CHG_i), \qquad CHG_i = \theta_{CHG38} + \theta_{SLOPE}\,(C_{avg,M,i} - 38),
+$$
+
+where 38 µg/L is the median metabolite exposure [@claret2009]. The linear model was compared with no drug effect (likelihood ratio test), a maximum-effect ($E_{max}$) model (AIC), and parent exposure as driver (OFV at equal parameter count).
+
+## Software
+
+NONMEM 7.6 was run through PsN 5.7.2 and Pirana [@nonmem; @psn]. Data preparation, graphics, VPC simulations and this report used R 4.5.1 [@rcore]. The R implementation of the final model reproduced NONMEM predictions to within 0.005% before simulation.
+
+{{< pagebreak >}}
+
+# Results {#sec-results}
+
+## Exploratory data analysis
+
+The analysis included `r n_obs[["Parent"]]` parent and `r n_obs[["Metabolite"]]` metabolite concentrations, `r n_obs[["Urine"]]` urine amounts and `r n_obs[["Tumour"]]` tumour measurements from `r nrow(subj)` patients (@tbl-demo). All activity scores were represented by 11–21 patients, and the covariates were balanced across scores. Age and eGFR were moderately correlated (r = −0.59), as were creatinine and eGFR (r = −0.90), so only eGFR was used for kidney function. `r n_blq` parent concentrations (`r sprintf("%.1f", 100 * n_blq / n_obs[["Parent"]])`%) and no metabolite concentrations were BLQ. Most BLQ values (32 of 40) came from patients with score 3.
+
+{{< pagebreak >}}
+
+```{r}
+#| label: tbl-demo
+#| tbl-cap: "Baseline characteristics and observations by CYP2D6 activity score."
+med_rng <- function(x, d = 0) sprintf(paste0("%.", d, "f (%.", d, "f–%.", d, "f)"),
+                                      median(x), min(x), max(x))
+blq <- obs |> filter(Analyte == "Parent") |> group_by(AS) |>
+  summarise(v = sprintf("%d / %d (%.1f%%)", sum(BLQ), n(), 100 * mean(BLQ)))
+col <- function(s, tu, bl) c(
+  `Patients, n`                   = as.character(nrow(s)),
+  `Age (years)`                   = med_rng(s$AGE),
+  `Body weight (kg)`              = med_rng(s$BW, 1),
+  `eGFR (mL/min/1.73 m²)`         = med_rng(s$eGFR),
+  `Albumin (g/L)`                 = med_rng(s$ALB, 1),
+  `White, n (%)`                  = sprintf("%d (%.0f)", sum(s$ETHN == 1), 100 * mean(s$ETHN == 1)),
+  `Black or African American, n (%)` = sprintf("%d (%.0f)", sum(s$ETHN == 2), 100 * mean(s$ETHN == 2)),
+  `Asian, n (%)`                  = sprintf("%d (%.0f)", sum(s$ETHN == 3), 100 * mean(s$ETHN == 3)),
+  `Other, n (%)`                  = sprintf("%d (%.0f)", sum(s$ETHN == 4), 100 * mean(s$ETHN == 4)),
+  `Baseline tumour diameter (mm)` = med_rng(tu$TS0, 1),
+  `Parent BLQ, n / N (%)`         = bl)
+tab <- sapply(as_levels, function(a) col(filter(subj, AS == a), filter(tumour, AS == a),
+                                          blq$v[blq$AS == a]))
+all_blq <- sprintf("%d / %d (%.1f%%)", n_blq, n_obs[["Parent"]], 100 * n_blq / n_obs[["Parent"]])
+tab <- cbind(tab, All = col(subj, tumour, all_blq))
+data.frame(Characteristic = rownames(tab), tab, check.names = FALSE) |>
+  flextable() |>
+  add_header_row(values = c("", "CYP2D6 activity score", ""), colwidths = c(1, 5, 1)) |>
+  align(j = 2:7, align = "center", part = "all") |>
+  add_footer_lines(paste("Continuous variables are median (range). BLQ, below the lower limit",
+                         "of quantification of 1 µg/L; eGFR, estimated glomerular filtration rate.")) |>
+  ft(widths = c(1.9, rep(0.72, 5), 0.8), size = 8.5)
+```
+
+{{< pagebreak >}}
+
+@fig-eda summarises the observations. Parent and metabolite concentrations peaked 4–8 h after the dose (@fig-eda A). Metabolite concentrations rose within 1–2 h, almost as fast as the parent, which is difficult to explain by systemic formation alone. With increasing activity score, parent concentrations fell and the median metabolite-to-parent ratio rose from `r sprintf("%.1f", median(ratio$r[ratio$AS == "0.5"]))` at score 0.5 to `r sprintf("%.1f", median(ratio$r[ratio$AS == "3"]))` at score 3 (@fig-eda B). Urinary recovery of unchanged parent increased with collection time but was lowest in the highest score group (@fig-eda C). Tumour diameter decreased in `r sum(tumour$PCHG < 0)` of `r nrow(tumour)` patients (median `r sprintf("%.1f", median(tumour$PCHG))`%), and shrinkage was larger at higher activity scores (@fig-eda D).
+
+{{< pagebreak >}}
+
+```{r}
+#| label: fig-eda
+#| fig-cap: "Exploratory data analysis. (A) Parent and metabolite concentrations against time after the 101st dose, coloured by CYP2D6 activity score, with a LOESS trend per score; open symbols are BLQ parent values and the dashed lines are the LLOQ. (B) Per-patient geometric mean metabolite-to-parent concentration ratio (samples with quantifiable parent only). (C) Cumulative urinary amount of unchanged parent against collection time. (D) Percentage change in tumour diameter from baseline to day 100."
+#| fig-width: 7
+#| fig-height: 8.5
+pl <- obs |> filter(Analyte %in% c("Parent", "Metabolite")) |> droplevels()
+loq <- data.frame(Analyte = factor(c("Parent", "Metabolite"), levels(pl$Analyte)), y = c(1, 5))
+pA <- ggplot(pl, aes(TAD, DV, colour = AS)) +
+  geom_line(aes(group = ID), alpha = 0.25, linewidth = 0.3) +
+  geom_point(aes(shape = factor(BLQ)), size = 0.9, alpha = 0.7) +
+  geom_smooth(aes(group = AS), method = "loess", se = FALSE, linewidth = 0.8, span = 0.6) +
+  geom_hline(data = loq, aes(yintercept = y), linetype = 2, colour = "grey30") +
+  facet_wrap(~Analyte) + scale_y_log10() +
+  scale_shape_manual(values = c(16, 1), guide = "none") +
+  scale_colour_manual(values = as_pal, name = "CYP2D6 activity score") +
+  labs(x = "Time after dose (h)", y = "Concentration (µg/L)", tag = "A")
+pB <- ggplot(ratio, aes(AS, r, colour = AS)) +
+  geom_boxplot(outlier.shape = NA, colour = "grey40", width = 0.6) +
+  geom_jitter(width = 0.15, size = 1) + scale_y_log10() +
+  scale_colour_manual(values = as_pal, guide = "none") +
+  labs(x = "Activity score", y = "Metabolite / parent ratio", tag = "B")
+pC <- ggplot(filter(obs, Analyte == "Urine"), aes(TAD, DV, colour = AS)) +
+  geom_point(size = 1.3) +
+  scale_colour_manual(values = as_pal, guide = "none") +
+  labs(x = "Collection time after dose (h)", y = "Unchanged parent in urine (µg)", tag = "C")
+pD <- ggplot(tumour, aes(AS, PCHG, colour = AS)) +
+  geom_hline(yintercept = 0, linetype = 3) +
+  geom_boxplot(outlier.shape = NA, colour = "grey40", width = 0.6) +
+  geom_jitter(width = 0.15, size = 1) +
+  scale_colour_manual(values = as_pal, guide = "none") +
+  labs(x = "Activity score", y = "Tumour change at day 100 (%)", tag = "D")
+p <- pA / (pB | pC | pD) + plot_layout(heights = c(1.15, 1), guides = "collect") &
+  theme(legend.position = "bottom")
+save_fig(p, "fig1_exploratory_data_analysis", height = 8.5)
+```
+
+{{< pagebreak >}}
+
+## Implications of the exploratory analysis for modelling
+
+Three observations shaped the model. The early metabolite rise suggested presystemic formation. The ratio trend pointed to the activity score acting on metabolite formation, so it was tested first on the formation pathways. The concentration of BLQ values at score 3 led to the all-data method. The single urine amount per patient limited how urinary variability could be modelled.
+
+## Model development
+
+@tbl-dev lists the main steps. For the parent, a one-compartment model with first-order absorption and proportional error was retained. An additive error, a lag time, a second compartment and flip-flop kinetics were all rejected. Adding the metabolite with systemic formation only (run11) underpredicted early metabolite concentrations. Presystemic formation reduced the OFV by `r sub("\u2212", "", dofv("run12", "run11"))` points, but $F_{PE}$ was estimated at its upper bound until urine was added, which made $F_{PE}$ identifiable by splitting parent clearance into renal and nonrenal parts (run13). In the random-effect model, BSV on $F_{PE}$ and $CL_R$ was supported. BSV on $CL_{NR}$ disappeared once two activity-score groups were introduced, and BSV on $k_a$ disappeared once BSV on $V_M$ was added. The M3 sensitivity analysis (run23) gave estimates within 4% of the all-data model, except nonrenal clearance at scores 0.5–2 (+9%), which confirmed the all-data method.
+
+In the covariate step, activity score on $F_{PE}$ reduced the OFV by `r sub("\u2212", "", dofv("run24", "run21"))` for four parameters and explained almost all BSV in $F_{PE}$. One nonrenal clearance per score then improved the fit by a further `r sub("\u2212", "", dofv("run28", "run26"))` points. An exponential function of the score was significantly worse (`r dofv("run29", "run28")` for three fewer parameters). No continuous covariate entered in the SCM (largest drop 2.62, body weight on $CL_M$), and ethnicity was not significant once the activity score was included. Removing BSV on $F_{PE}$ from the final model increased the OFV by `r sub("+", "", dofv("run32", "run30"), fixed = TRUE)`, so it was kept.
+
+{{< pagebreak >}}
+
+```{r}
+#| label: tbl-dev
+#| tbl-cap: "Population PK model development: main runs, objective function values and decisions."
+dev <- tribble(
+  ~Stage, ~Run, ~Ref, ~Change, ~dk, ~nested, ~Decision,
+  "Parent structural model", "run01", "",      "1-cmt, first-order absorption, BSV CL and V, proportional error, BLQ excluded (M1)", NA, FALSE, "Starting model",
+  "Parent structural model", "run02", "run01", "BLQ values retained (all-data method)", NA, FALSE, "Reference (different data)",
+  "Parent structural model", "run03", "run02", "Additive instead of proportional error", 0, FALSE, "Rejected",
+  "Parent structural model", "run04", "run02", "Combined error", 1, TRUE, "Rejected: additive SD → 0",
+  "Parent structural model", "run05", "run02", "Absorption constrained slower than elimination (flip-flop)", 0, FALSE, "Rejected",
+  "Parent structural model", "run06", "run02", "Absorption lag time", 1, TRUE, "Rejected: lag → 0",
+  "Parent structural model", "run07", "run02", "Second (peripheral) compartment", 2, TRUE, "Rejected: covariance step failed",
+  "Parent structural model", "run10", "run09", "BSV on ka (ADVAN7; run09 = run02 with ADVAN7)", 1, TRUE, "Accepted",
+  "Metabolite and urine", "run11", "run10", "Metabolite added, systemic formation only", NA, FALSE, "Misspecified: early metabolite underpredicted",
+  "Metabolite and urine", "run12", "run11", "First-pass conversion to metabolite (FPE)", 1, TRUE, "Accepted; FPE at upper bound",
+  "Metabolite and urine", "run13", "run12", "Urine added; parent CL split into CLR and CLNR", NA, FALSE, "Accepted; FPE identifiable",
+  "Random effects", "run14", "run13", "BSV on FPE (logit scale)", 1, TRUE, "Accepted",
+  "Random effects", "run15", "run14", "BSV on CLR, urine error fixed (CV 20%)", 0, FALSE, "Not converged; BSV on CLR kept",
+  "Random effects", "run16", "run15", "Activity score on CLNR (score 3 vs 0.5–2)", 1, TRUE, "Accepted",
+  "Random effects", "run17", "run16", "BSV on CLNR removed", -1, TRUE, "Accepted",
+  "Random effects", "run18", "run17", "BSV on VM", 1, TRUE, "Accepted",
+  "Random effects", "run19", "run18", "BSV on ka removed", -1, TRUE, "Accepted",
+  "Random effects", "run21", "run20", "Correlated BSV on V, CLM, VM (run20 = run19 recoded)", 3, TRUE, "Accepted: base model",
+  "Random effects", "run23", "run21", "M3 method for BLQ (sensitivity)", NA, FALSE, "Estimates within 4–9%: all-data kept",
+  "Covariate model", "run24", "run21", "Activity score on FPE (one value per score)", 4, TRUE, "Accepted",
+  "Covariate model", "run25", "run24", "BSV on FPE removed", -1, TRUE, "Rejected",
+  "Covariate model", "run26", "run24", "V and VM share one scaled η", -2, TRUE, "Accepted: SCM base",
+  "Covariate model", "SCM", "run26", "Weight, age, eGFR (power models)", 1, TRUE, "None retained (best ΔOFV −2.62)",
+  "Covariate model", "run27", "run26", "Ethnicity on FPE", 3, TRUE, "Rejected",
+  "Covariate model", "run28", "run26", "Activity score on CLNR (one value per score)", 3, TRUE, "Accepted",
+  "Covariate model", "run29", "run28", "CLNR exponential in activity score", -3, TRUE, "Rejected",
+  "Covariate model", "run30", "run28", "run28 with covariance step", 0, FALSE, "Final model",
+  "Covariate model", "run32", "run30", "BSV on FPE removed (re-test)", -1, TRUE, "Rejected"
+)
+dev <- dev |> mutate(
+  OFV = ifelse(Run == "SCM", NA, ofv[Run]),
+  d = case_when(Run == "SCM" ~ -2.62,
+                Ref == "" | Run %in% c("run02", "run11", "run13", "run23") ~ NA_real_,
+                TRUE ~ OFV - ofv[Ref]),
+  p = ifelse(nested & !is.na(d) & dk != 0, pchisq(sign(dk) * -d, abs(dk), lower.tail = FALSE), NA),
+  OFV = ifelse(is.na(OFV), "–", sprintf("%.1f", OFV)),
+  `ΔOFV` = ifelse(is.na(d), "n.c.", sgn(d)),
+  `Δk` = ifelse(is.na(dk), "", ifelse(dk == 0, "0", mn(sprintf("%+d", dk)))),
+  `p` = ifelse(is.na(p), "", ifelse(p < 0.001, "<0.001", sprintf("%.3f", p)))) |>
+  select(Stage, Run, Ref, Change, OFV, `ΔOFV`, `Δk`, p, Decision)
+as_grouped_data(dev, groups = "Stage") |>
+  as_flextable(hide_grouplabel = TRUE) |>
+  bold(i = ~ !is.na(Stage), part = "body") |>
+  bg(i = ~ Run %in% c("run21", "run30"), bg = "#EEF3F8", part = "body") |>
+  set_header_labels(Ref = "Reference", Change = "Change tested") |>
+  align(j = c("OFV", "ΔOFV", "Δk", "p"), align = "right", part = "all") |>
+  add_footer_lines(paste(
+    "OFV, objective function value; ΔOFV, difference from the reference run; Δk, change in the",
+    "number of estimated parameters; p, likelihood ratio test (χ² with |Δk| degrees of freedom; for removals,",
+    "p tests the removed parameters); n.c., not comparable (different data or likelihood). For run29 and the",
+    "SCM the critical values were 7.81 (p < 0.05, 3 df) and 3.84 (1 df). Shaded: base (run21) and final (run30) models.",
+    "BSV, between-subject variability; FPE, fraction converted on first pass; CLR, CLNR, renal and nonrenal",
+    "parent clearance; CLM, VM, metabolite clearance and volume; SCM, stepwise covariate modelling.")) |>
+  ft(widths = c(0.45, 0.45, 2.3, 0.6, 0.6, 0.35, 0.5, 1.6), size = 7.5)
+```
+
+{{< pagebreak >}}
+
+## Final model and parameter estimates
+
+The final model (run30) minimised successfully with a successful covariance step (OFV `r sprintf("%.2f", fin$ofv)`, condition number ≈ 2,070). @tbl-final presents the estimates. All structural parameters were estimated with RSE ≤ 34% and the bootstrap medians were within 5% of the final estimates. The typical fraction converted on first pass increased monotonically from `r fmt(fin$est[["THETA6"]], 2)` at score 0.5 to `r fmt(fin$est[["THETA12"]], 2)` at score 3. Nonrenal parent clearance was low at scores 0.5–1.5 (0.08–0.14 L/h) and increased to `r fmt(fin$est[["THETA16"]], 2)` and `r fmt(fin$est[["THETA8"]], 2)` L/h at scores 2 and 3. Renal clearance (`r fmt(fin$est[["THETA7"]], 3)` L/h) therefore dominated parent elimination up to score 2; at score 3 renal and nonrenal clearance were similar. The resulting parent half-life ranged from about 5.2 h (score 0.5) to 2.9 h (score 3), and the metabolite half-life was about `r sprintf("%.1f", log(2) * fin$est[["THETA5"]] / fin$est[["THETA4"]])` h. BSV was small (CV 17–27%), and η-shrinkage was ≤ 5% except for $F_{PE}$ (`r round(shr$eta[3])`%). Its variance was imprecise (RSE 67%) and close to zero in 11 bootstrap samples, so individual $F_{PE}$ values are driven mainly by the activity score.
+
+{{< pagebreak >}}
+
+```{r}
+#| label: tbl-final
+#| tbl-cap: "Parameter estimates of the final population PK model (run30) with bootstrap results."
+e <- fin$est; s <- fin$se
+bq <- function(k) {
+  q <- quantile(boot_par[[k]], c(0.5, 0.025, 0.975), names = FALSE)
+  sprintf("%s (%s–%s)", fmt(q[1]), fmt(q[2]), fmt(q[3]))
+}
+rse <- function(k) sprintf("%.0f", 100 * s[[k]] / abs(e[[k]]))
+cv  <- function(w2) sprintf("%.1f", 100 * sqrt(exp(w2) - 1))
+row <- function(group, par, k, est = fmt(e[[k]]), r = rse(k), b = bq(k), sh = "")
+  data.frame(group, par, est, r, b, sh)
+th <- c(CLNR = c("THETA1", "THETA14", "THETA15", "THETA16", "THETA8"),
+        FPE  = c("THETA6", "THETA9", "THETA10", "THETA11", "THETA12"))
+r_vc <- e[["OMEGA(2,1)"]] / sqrt(e[["OMEGA(1,1)"]] * e[["OMEGA(2,2)"]])
+tab <- rbind(
+  row("Structural model", "ka (1/h)", "THETA3"),
+  row("Structural model", "V (L)", "THETA2"),
+  row("Structural model", "CLR (L/h)", "THETA7"),
+  do.call(rbind, lapply(1:5, function(i)
+    row("Structural model", paste0("CLNR (L/h), activity score ", as_levels[i]), th[paste0("CLNR", i)]))),
+  do.call(rbind, lapply(1:5, function(i)
+    row("Structural model", paste0("FPE, activity score ", as_levels[i]), th[paste0("FPE", i)]))),
+  row("Structural model", "CLM (L/h)", "THETA4"),
+  row("Structural model", "VM (L)", "THETA5"),
+  row("Between-subject variability", "ω² V [CV%]", "OMEGA(1,1)",
+      est = sprintf("%s [%s]", fmt(e[["OMEGA(1,1)"]]), cv(e[["OMEGA(1,1)"]])),
+      sh = sprintf("%.1f", shr$eta[1])),
+  row("Between-subject variability", "θs, scale of η(V) on VM [CV% of VM]", "THETA13",
+      est = sprintf("%s [%s]", fmt(e[["THETA13"]]), cv(e[["THETA13"]]^2 * e[["OMEGA(1,1)"]]))),
+  row("Between-subject variability", "ω² CLM [CV%]", "OMEGA(2,2)",
+      est = sprintf("%s [%s]", fmt(e[["OMEGA(2,2)"]]), cv(e[["OMEGA(2,2)"]])),
+      sh = sprintf("%.1f", shr$eta[2])),
+  row("Between-subject variability", "Covariance η(V), η(CLM) [correlation]", "OMEGA(2,1)",
+      est = sprintf("%s [%s]", fmt(e[["OMEGA(2,1)"]]), fmt(r_vc, 2))),
+  row("Between-subject variability", "ω² FPE (logit scale)", "OMEGA(3,3)",
+      sh = sprintf("%.1f", shr$eta[3])),
+  row("Between-subject variability", "ω² CLR [CV%]", "OMEGA(4,4)",
+      est = sprintf("%s [%s]", fmt(e[["OMEGA(4,4)"]]), cv(e[["OMEGA(4,4)"]])),
+      sh = sprintf("%.1f", shr$eta[4])),
+  row("Residual variability", "σ² proportional, parent [CV%]", "SIGMA(1,1)",
+      est = sprintf("%s [%.1f]", fmt(e[["SIGMA(1,1)"]]), 100 * sqrt(e[["SIGMA(1,1)"]])),
+      sh = sprintf("%.1f", shr$eps[1])),
+  row("Residual variability", "σ² proportional, metabolite [CV%]", "SIGMA(2,2)",
+      est = sprintf("%s [%.1f]", fmt(e[["SIGMA(2,2)"]]), 100 * sqrt(e[["SIGMA(2,2)"]])),
+      sh = sprintf("%.1f", shr$eps[2])),
+  row("Residual variability", "σ² proportional, urine [CV%]", "SIGMA(3,3)",
+      est = "0.04 FIX [20]", r = "–", b = "–", sh = sprintf("%.1f", shr$eps[3]))
+)
+names(tab) <- c("group", "Parameter", "Estimate", "RSE (%)", "Bootstrap median (95% CI)", "Shrinkage (%)")
+as_grouped_data(tab, groups = "group") |>
+  as_flextable(hide_grouplabel = TRUE) |>
+  bold(i = ~ !is.na(group), part = "body") |>
+  align(j = 2:5, align = "center", part = "all") |>
+  add_footer_lines(paste0(
+    "ka, absorption rate constant; V, VM, apparent volumes of parent and metabolite; CLR, CLNR, apparent renal ",
+    "and nonrenal parent clearance; FPE, fraction of the absorbed dose converted on first pass; CLM, apparent ",
+    "metabolite clearance. CV% = 100·√(exp(ω²) − 1). RSE from the NONMEM covariance step. Bootstrap: ",
+    nrow(boot_ok), " of ", sum(boot$model > 0), " resamples minimised successfully (stratified by activity score); ",
+    "95% CI, 2.5th–97.5th percentiles. Shrinkage: η-shrinkage (SD) for BSV, ε-shrinkage for residual error.")) |>
+  ft(widths = c(2.4, 1.05, 0.55, 1.75, 0.65), size = 8)
+```
+
+{{< pagebreak >}}
+
+## Model evaluation
+
+The goodness-of-fit plots showed no systematic bias for parent or metabolite (@fig-gof). Observations scattered evenly around the line of identity against both population and individual predictions, and CWRES showed no trend with time after dose. The BLQ parent values lay slightly below the population predictions (mean CWRES −0.44) but were well described individually. For urine, observations at score 3 were overpredicted (median observed/IPRED 0.73, n = 12).
+
+{{< pagebreak >}}
+
+```{r}
+#| label: fig-gof
+#| fig-cap: "Goodness of fit of the final PK model (run30). Rows: parent (µg/L), metabolite (µg/L) and cumulative urinary amount (µg). Columns: observations against population predictions (PRED) and individual predictions (IPRED) on log scales, and conditional weighted residuals (CWRES) against time after dose. Solid lines are the line of identity or zero; red lines are LOESS smooths. Open symbols are BLQ parent values."
+#| fig-width: 7
+#| fig-height: 7.5
+sd30 <- read_tab("sdtab30") |> filter(MDV == 0) |>
+  mutate(Analyte = factor(CMT, 2:4, c("Parent", "Metabolite", "Urine")), TAD = TIME - 2400,
+         AS = factor(as_levels[read_tab("catab30")$CYP[match(ID, read_tab("catab30")$ID)]], as_levels))
+gof_xy <- function(x, lab) ggplot(sd30, aes(.data[[x]], DV)) +
+  geom_point(aes(colour = AS, shape = factor(BLQ)), size = 0.8, alpha = 0.7) +
+  geom_abline(linewidth = 0.4) + geom_smooth(method = "loess", se = FALSE, colour = "red", linewidth = 0.6) +
+  scale_x_log10() + scale_y_log10() + facet_wrap(~Analyte, ncol = 1, scales = "free") +
+  scale_colour_manual(values = as_pal, name = "CYP2D6 activity score") +
+  scale_shape_manual(values = c(16, 1), guide = "none") +
+  labs(x = lab, y = "Observation")
+p_res <- ggplot(sd30, aes(TAD, CWRES)) +
+  geom_point(aes(colour = AS, shape = factor(BLQ)), size = 0.8, alpha = 0.7) +
+  geom_hline(yintercept = 0, linewidth = 0.4) + geom_hline(yintercept = c(-2, 2), linetype = 3) +
+  geom_smooth(method = "loess", se = FALSE, colour = "red", linewidth = 0.6) +
+  facet_wrap(~Analyte, ncol = 1) +
+  scale_colour_manual(values = as_pal, name = "CYP2D6 activity score") +
+  scale_shape_manual(values = c(16, 1), guide = "none") +
+  labs(x = "Time after dose (h)", y = "CWRES")
+p <- (gof_xy("PRED", "Population prediction") | gof_xy("IPRED", "Individual prediction") | p_res) +
+  plot_layout(guides = "collect") & theme(legend.position = "bottom")
+save_fig(p, "fig2_goodness_of_fit_run30")
+```
+
+{{< pagebreak >}}
+
+In the VPCs (@fig-vpc), observed medians of all three outcomes fell within their simulation intervals. In the conventional VPC, the pre-dose metabolite 90th percentile was lower and the 0–4 h and 8–12 h metabolite 10th percentiles higher than predicted. After prediction correction, all plasma percentiles were within their intervals. In the 16–24 h urine window, the corrected 10th percentile lay just above its interval.
+
+Across activity scores (@fig-vpc-as), 35 of 40 plasma medians fell within their intervals. The model reproduced the steep rise in BLQ parent samples at score 3 (observed 33.7%, simulated median 34.7%, 95% interval 29.5–40.0%). Urinary medians declined from 494 µg at score 0.5 to 48 µg at score 3 and all fell within their intervals, although score 3 lay near the lower bound. The variance of the urine NPDE was 0.68, indicating that the fixed urine error overstates dispersion.
+
+{{< pagebreak >}}
+
+```{r}
+#| label: fig-vpc
+#| fig-cap: "Visual predictive checks of the final model (1,000 simulated studies). Left: conventional VPC; right: prediction-corrected VPC. Lines and points are the observed 10th, 50th and 90th percentiles per time bin; shaded areas are the 95% intervals of the corresponding simulated percentiles (darker band for the median). 'Pre' is the pre-dose sample, plotted at 0 h. Urine values are cumulative amounts per 8-hour collection window."
+#| fig-width: 7
+#| fig-height: 7.5
+mid <- c("Pre" = 0, "0–4" = 2, "4–8" = 6, "8–12" = 10, "12–18" = 15, "18–24" = 21,
+         "0–8" = 4, "8–16" = 12, "16–24" = 20)
+vpc <- bind_rows(
+  read.csv(path("results/vpc/profiles_over_time.csv")) |> mutate(type = "Conventional VPC"),
+  read.csv(path("results/vpc/prediction_corrected_profiles.csv")) |> mutate(type = "Prediction-corrected VPC")) |>
+  mutate(t = mid[bin], analyte = factor(analyte, unique(analyte)[c(1, 2, 3)]),
+         band = ifelse(percentile == "50th", "median", "outer")) |>
+  arrange(type, analyte, percentile, t)
+vpc$analyte <- factor(vpc$analyte, c("Parent (µg/L)", "Metabolite (µg/L)", "Urine (µg)"))
+p <- ggplot(vpc, aes(t, group = percentile)) +
+  geom_ribbon(aes(ymin = low, ymax = high, fill = band), alpha = 0.5) +
+  geom_line(aes(y = observed, linetype = band), linewidth = 0.5) +
+  geom_point(aes(y = observed), size = 0.9) +
+  facet_grid(analyte ~ type, scales = "free_y") +
+  scale_fill_manual(values = c(median = "#d6604d", outer = "#92c5de"),
+                    labels = c("Median", "10th / 90th percentile"), name = "Simulated 95% interval") +
+  scale_linetype_manual(values = c(median = 1, outer = 2),
+                        labels = c("Median", "10th / 90th percentile"), name = "Observed") +
+  scale_x_continuous(breaks = c(0, 4, 8, 12, 16, 20, 24)) +
+  labs(x = "Time after dose (h)", y = "Observed and simulated percentiles")
+save_fig(p, "fig3_vpc_pcvpc")
+```
+
+{{< pagebreak >}}
+
+```{r}
+#| label: fig-vpc-as
+#| fig-cap: "Predictive checks stratified by CYP2D6 activity score. (A) Observed plasma medians (points) and the 95% intervals of simulated medians (bars) per time bin. (B) Median cumulative urinary amount of unchanged parent at the actual collection times. (C) Percentage of parent samples below the LLOQ."
+#| fig-width: 7
+#| fig-height: 7.5
+pas <- read.csv(path("results/vpc/plasma_by_activity_score.csv")) |>
+  mutate(bin = factor(bin, c("Pre", "0–4", "4–12", "12–24")),
+         score = factor(score, c(0.5, 1, 1.5, 2, 3), as_levels),
+         analyte = factor(analyte, c("Parent (µg/L)", "Metabolite (µg/L)")),
+         inside = observed >= low & observed <= high)
+p1 <- ggplot(pas, aes(bin, colour = score)) +
+  geom_linerange(aes(ymin = low, ymax = high), linewidth = 2.2, alpha = 0.35) +
+  geom_point(aes(y = observed, shape = inside), size = 1.6) +
+  facet_grid(analyte ~ score, scales = "free_y", labeller = labeller(score = function(x) paste("Score", x))) +
+  scale_y_log10() + scale_colour_manual(values = as_pal, guide = "none") +
+  scale_shape_manual(values = c(`TRUE` = 16, `FALSE` = 4), labels = c(`TRUE` = "Inside", `FALSE` = "Outside"),
+                     name = "Observed median") +
+  labs(x = "Time after dose (h)", y = "Median concentration (µg/L)", tag = "A") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+by_as <- function(file, scale = 1) read.csv(path("results/vpc", file)) |>
+  mutate(score = factor(score, c(0.5, 1, 1.5, 2, 3), as_levels),
+         across(c(observed, low, sim_median, high), ~ .x * scale))
+p2 <- ggplot(by_as("urine_by_activity_score.csv"), aes(score, colour = score)) +
+  geom_pointrange(aes(y = sim_median, ymin = low, ymax = high), shape = 1, colour = "grey40") +
+  geom_point(aes(y = observed), size = 2.2) +
+  scale_colour_manual(values = as_pal, guide = "none") +
+  labs(x = "Activity score", y = "Median urinary amount (µg)", tag = "B")
+p3 <- ggplot(by_as("blq_by_activity_score.csv", 100), aes(score, colour = score)) +
+  geom_pointrange(aes(y = sim_median, ymin = low, ymax = high), shape = 1, colour = "grey40") +
+  geom_point(aes(y = observed), size = 2.2) +
+  scale_colour_manual(values = as_pal, guide = "none") +
+  labs(x = "Activity score", y = "Parent samples BLQ (%)", tag = "C")
+p <- p1 / (p2 | p3) + plot_layout(heights = c(1.4, 1))
+save_fig(p, "fig4_predictive_checks_by_activity_score")
+```
+
+{{< pagebreak >}}
+
+## Exposure–response
+
+Model-derived metabolite exposure rose with activity score (median 23.8 µg/L at score 0.5 to 51.1 µg/L at score 3), whereas parent exposure fell (27.0 to 2.6 µg/L). @tbl-er-dev summarises the tumour model development. A linear effect of metabolite exposure reduced the OFV by `r sub("\u2212", "", dofv("run31_2", "run30_2"))` relative to a common change. Parent exposure fitted `r sub("+", "", dofv("run33_2", "run31_2"), fixed = TRUE)` points worse with the same number of parameters, and its effect had the opposite sign, as expected from the inverse relation between the two exposures. The $E_{max}$ model did not lower the AIC, and its EC50 lay at the top of the observed range with RSE 125%. A separate residual error per visit improved the fit, with the baseline error fixed at 1% after it approached zero.
+
+{{< pagebreak >}}
+
+```{r}
+#| label: tbl-er-dev
+#| tbl-cap: "Exposure–response (tumour size) model development."
+er <- tribble(
+  ~Run, ~Ref, ~Change, ~k, ~Decision,
+  "run30_2", "",        "Baseline with BSV, common change at day 100 (no drug effect)", 4, "Reference",
+  "run31_2", "run30_2", "Linear effect of metabolite Cavg on change (centred at 38 µg/L)", 5, "Accepted",
+  "run32_2", "run31_2", "Emax effect of metabolite Cavg", 6, "Rejected: AIC not lower, EC50 RSE 125%",
+  "run33_2", "run31_2", "Parent Cavg instead of metabolite Cavg", 5, "Rejected: higher OFV",
+  "run34_2", "run31_2", "BSV on change at day 100", 6, "Rejected: residual error → 0",
+  "run35_2", "run31_2", "Separate proportional error at baseline and day 100", 6, "Not usable: baseline error → 0",
+  "run36_2", "run31_2", "As run35_2, baseline error fixed (CV 1%)", 5, "Final model") |>
+  mutate(OFV = ofv[Run], AIC = OFV + 2 * k,
+         d = ifelse(Ref == "", NA, OFV - ofv[Ref])) |>
+  transmute(Run, Reference = Ref, `Change tested` = Change, k,
+            OFV = sprintf("%.1f", OFV), AIC = sprintf("%.1f", AIC),
+            `ΔOFV` = ifelse(is.na(d), "", sgn(d)), Decision)
+flextable(er) |>
+  bg(i = ~ Run == "run36_2", bg = "#EEF3F8") |>
+  align(j = c("k", "OFV", "AIC", "ΔOFV"), align = "right", part = "all") |>
+  add_footer_lines(paste(
+    "k, number of estimated parameters; OFV, objective function value; AIC = OFV + 2k; ΔOFV, difference",
+    "from the reference run; Cavg, model-derived steady-state average concentration; BSV, between-subject",
+    "variability. Critical value for one added parameter 3.84 (p < 0.05).")) |>
+  ft(widths = c(0.6, 0.6, 2.3, 0.3, 0.55, 0.55, 0.55, 1.4), size = 8)
+```
+
+{{< pagebreak >}}
+
+The final model (@tbl-er-final) estimated a typical baseline diameter of `r fmt(read_ext("run36_2")$est[["THETA1"]], 3)` mm and a change at day 100 of `r mn(sprintf("%.1f", 100 * read_ext("run36_2")$est[["THETA2"]]))`% at the median metabolite exposure of 38 µg/L. Each 10 µg/L higher exposure was associated with a further `r sprintf("%.1f", -1000 * read_ext("run36_2")$est[["THETA3"]])` percentage points of shrinkage (RSE 14%). The predicted change thus ranges from about −9% at 24 µg/L to −19% at 51 µg/L, the median exposures at scores 0.5 and 3. All parameters were precisely estimated. CWRES showed no residual trend with exposure, activity score, ethnicity, age, body weight or eGFR. @fig-er shows the observed and predicted relationship.
+
+{{< pagebreak >}}
+
+```{r}
+#| label: tbl-er-final
+#| tbl-cap: "Parameter estimates of the final exposure–response model (run36_2)."
+x <- read_ext("run36_2"); sh <- read_shrink("run36_2")
+pe <- function(k) sprintf("%.0f", 100 * x$se[[k]] / abs(x$est[[k]]))
+data.frame(
+  Parameter = c("BASE, typical baseline diameter (mm)",
+                "CHG38, fractional change at day 100 at Cavg,M = 38 µg/L",
+                "SLOPE, change per µg/L of Cavg,M",
+                "ω² BASE [CV%]",
+                "σ² proportional, baseline [CV%]",
+                "σ² proportional, day 100 [CV%]"),
+  Estimate = c(fmt(x$est[["THETA1"]]), fmt(x$est[["THETA2"]]), fmt(x$est[["THETA3"]]),
+               sprintf("%s [%.1f]", fmt(x$est[["OMEGA(1,1)"]]), 100 * sqrt(exp(x$est[["OMEGA(1,1)"]]) - 1)),
+               "0.0001 FIX [1]",
+               sprintf("%s [%.1f]", fmt(x$est[["SIGMA(2,2)"]]), 100 * sqrt(x$est[["SIGMA(2,2)"]]))),
+  `RSE (%)` = c(pe("THETA1"), pe("THETA2"), pe("THETA3"), pe("OMEGA(1,1)"), "–", pe("SIGMA(2,2)")),
+  `Shrinkage (%)` = c("", "", "", sprintf("%.1f", sh$eta[1]), "", sprintf("%.1f", sh$eps[2])),
+  check.names = FALSE) |>
+  flextable() |>
+  align(j = 2:4, align = "center", part = "all") |>
+  add_footer_lines(paste(
+    "Model: TS(0) = BASE·exp(η); TS(100 d) = TS(0)·(1 + CHG), CHG = CHG38 + SLOPE·(Cavg,M − 38).",
+    "Cavg,M, individual steady-state average metabolite concentration from the final PK model.",
+    "RSE, relative standard error; CV% = 100·√(exp(ω²) − 1) for BSV and 100·√σ² for residual error.")) |>
+  ft(widths = c(3.4, 1.2, 0.8, 0.9), size = 8.5)
+```
+
+{{< pagebreak >}}
+
+```{r}
+#| label: fig-er
+#| fig-cap: "Observed percentage change in tumour diameter at day 100 against the individual steady-state average metabolite concentration, coloured by CYP2D6 activity score. The solid line is the typical change predicted by the final exposure–response model; the dotted line marks no change."
+#| fig-width: 7
+#| fig-height: 4.5
+s <- read_tab("sdtab36_2")
+z <- s |> filter(TIME == 0) |> select(ID, TS0 = DV, CAVGM, CYP) |>
+  inner_join(s |> filter(TIME > 0) |> select(ID, TS100 = DV), by = "ID") |>
+  mutate(PCHG = 100 * (TS100 / TS0 - 1), AS = factor(as_levels[CYP], as_levels))
+stopifnot(nrow(z) == 80)
+th <- read_ext("run36_2")$est
+line <- data.frame(c = seq(min(z$CAVGM), max(z$CAVGM), length.out = 100)) |>
+  mutate(chg = 100 * (th[["THETA2"]] + th[["THETA3"]] * (c - 38)))
+p <- ggplot(z, aes(CAVGM, PCHG)) +
+  geom_hline(yintercept = 0, linetype = 3) +
+  geom_point(aes(colour = AS), size = 1.8) +
+  geom_line(data = line, aes(c, chg), linewidth = 0.9) +
+  scale_colour_manual(values = as_pal, name = "CYP2D6 activity score") +
+  labs(x = "Steady-state average metabolite concentration (µg/L)",
+       y = "Change in tumour diameter at day 100 (%)")
+save_fig(p, "fig5_exposure_response_run36_2", height = 4.5)
+```
+
+{{< pagebreak >}}
+
+# Discussion {#sec-discussion}
+
+## CYP2D6 activity and metabolite formation
+
+The activity score explained the clearest contrast in the study. Higher scores meant more presystemic conversion, more systemic nonrenal clearance and less unchanged parent in plasma and urine. Modelling both analytes and urine jointly was essential: with plasma data alone the first-pass fraction was driven to its bound, and only the urinary recovery of parent separated presystemic from systemic conversion. This interpretation rests on two assumptions: that all nonrenal parent loss forms the measured metabolite, and that absorption is complete. Other elimination routes or incomplete absorption would change the inferred fractions but not the ranking across scores. The categorical coding avoided imposing a shape on the score effect. The small reversal in nonrenal clearance between scores 1 and 1.5 is within its uncertainty.
+
+## Comparison with the Phase 1 study
+
+In Phase 1, intravenous clearance averaged about 0.96 L/h, terminal volume about 8.7 L and the half-lives about 6.5 h by both routes [@iw1]. Phase 2 apparent parent volume (8.10 L) agrees closely, and total parent clearance at scores 0.5–1.5 (about 1.1 L/h) is similar. Similar oral and intravenous half-lives support first-order absorption without flip-flop. Numerical comparison is otherwise limited by the different route, dose and population, and because Phase 1 bioavailability and the Phase 2 first-pass fraction measure different quantities.
+
+## Model adequacy and limitations
+
+The model reproduced plasma profiles, the BLQ frequency at score 3 and the decline in urinary recovery with activity score. Urine is the weakest part. Each patient supplied one cumulative collection, so its information depends on collection time. The fixed proportional urine error overstated dispersion (NPDE variance 0.68), and recovery was overpredicted at score 3. A combined error model and repeated timed urine collections are recommended. The BSV in the first-pass fraction was small and imprecise, and the strong correlation between the volume and metabolite-clearance random effects limits interpretation of individual parameters. Continuous covariates were screened before the final five-category coding of nonrenal clearance and could be re-tested on the final model. The bootstrap so far comprises 200 resamples.
+
+## Exposure–response and implications for development
+
+At the studied dose, higher metabolite exposure was associated with greater tumour shrinkage, with no evidence of a plateau in the observed range. The analysis has a single dose level, two tumour measurements and no control arm, so drug effect cannot be separated from disease progression, and causality and saturation remain uncertain. The sequential approach also ignores uncertainty in individual exposures, although shrinkage on the relevant clearances was low. Patients with score 0.5 have the lowest exposure and response. A subsequent study could keep 1 mg daily as reference, stratify by activity score, collect serial PK, safety and tumour measurements, and test a monitored higher dose in low-exposure patients. The present data do not establish a genotype-specific dose.
+
+## Conclusions
+
+- **Metabolite formation:** A substantial share of the dose is converted before reaching the systemic circulation, from about one-third at activity score 0.5 to more than four-fifths at score 3. Further metabolite is formed from systemic parent in competition with renal excretion.
+- **Patient characteristics:** The CYP2D6 activity score was the only covariate retained, on both first-pass conversion and nonrenal clearance. Body weight, age, eGFR and ethnicity did not meet the inclusion criteria.
+- **Predictive performance:** The final model reproduces plasma concentrations and BLQ frequency across activity scores. Urinary recovery is reproduced on average but overpredicted at score 3.
+- **Exposure and response:** Higher metabolite exposure is associated with greater tumour shrinkage at 1 mg daily (3.9 percentage points per 10 µg/L), which supports a dose-ranging study stratified by activity score.
+
+{{< pagebreak >}}
+
+# References {.unnumbered}
+
+::: {#refs}
+:::
+
+{{< pagebreak >}}
+
+# Appendix A. Code {.unnumbered}
+
+All tables and figures in this report are generated from the repository files when the report is rendered (report/Tomovicen_IW2_draft.qmd). The final control streams are reproduced below. The exploratory analysis is in scripts/eda/01_explore.R, the exposure derivation in scripts/exposure_response/er_data_prep.R, and the VPC simulations in scripts/vpc/VPC_Tom.R (1,000 replicates, seed 3026).
+
+**Final PK model (runs/run30.mod)**
+
+```{r}
+#| label: code-run30
+#| comment: ""
+cat(readLines(path("runs/run30.mod")), sep = "\n")
+```
+
+**Final exposure–response model (runs/run36_2.mod)**
+
+```{r}
+#| label: code-run36
+#| comment: ""
+cat(readLines(path("runs/run36_2.mod")), sep = "\n")
+```
+
+# Appendix B. Statement on generative AI {.unnumbered}
+
+The team used Claude (Anthropic) for repository setup, review of team-written NONMEM control streams, R scripting and documentation, and for restructuring this report and writing its R code for tables and figures. Codex (OpenAI) assisted with drafting and formatting earlier versions of this report and summarising repository outputs. All modelling decisions were made by the team, and the authors are responsible for checking the final text, analysis and attribution before submission.

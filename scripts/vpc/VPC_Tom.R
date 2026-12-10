@@ -1,5 +1,5 @@
 # Run30 visual predictive checks (VPC and pcVPC).
-# Rscript VPC_Tom.R <repo> <output-folder> [replicates=500] [seed=3026]
+# Rscript VPC_Tom.R <repo> <output-folder> [replicates=1000] [seed=3026]
 # RStudio: set the working directory to the repo root, then source this file.
 # Dependencies: install.packages(c("expm", "ggplot2"))
 
@@ -8,7 +8,7 @@ library(ggplot2)
 args <- commandArgs(trailingOnly = TRUE)
 repo <- if (length(args) >= 1L) args[1] else "."
 out <- if (length(args) >= 2L) args[2] else file.path(repo, "results", "vpc")
-nrep <- if (length(args) >= 3L) as.integer(args[3]) else 500L
+nrep <- if (length(args) >= 3L) as.integer(args[3]) else 1000L
 seed <- if (length(args) >= 4L) as.integer(args[4]) else 3026L
 stopifnot(nrep >= 20L, is.finite(seed))
 set.seed(seed)
@@ -140,6 +140,11 @@ obs$analyte <- factor(labels[obs$CMT - 1L], levels = labels)
 obs$score <- factor(c(0.5, 1, 1.5, 2, 3)[obs$CYP])
 obs$bin <- cut(obs$t, c(-Inf, 0, 4, 8, 12, 18, 24),
                labels = c("Pre", "0–4", "4–8", "8–12", "12–18", "18–24"))
+# Urine has one collection per patient. Pool it into three eight-hour windows.
+urine <- obs$CMT == 4
+obs$bin <- as.character(obs$bin)
+obs$bin[urine] <- as.character(cut(obs$t[urine], c(0, 8, 16, 24),
+                                   labels = c("0–8", "8–16", "16–24")))
 obs$bin_as <- cut(obs$t, c(-Inf, 0, 4, 12, 24),
                   labels = c("Pre", "0–4", "4–12", "12–24"))
 
@@ -212,7 +217,8 @@ plot_time <- function(tab, centres, title, ylab, points, ticks = c(0, 4, 8, 12, 
 
 groups <- split(seq_len(nrow(obs)), list(obs$analyte, obs$bin), drop = TRUE)
 probs <- c(.10, .50, .90)
-centres <- setNames(c(0, 2, 6, 10, 15, 21), levels(obs$bin))
+centres <- c("Pre" = 0, "0–4" = 2, "4–8" = 6, "8–12" = 10, "12–18" = 15,
+             "18–24" = 21, "0–8" = 4, "8–16" = 12, "16–24" = 20)
 raw <- transform(obs, value = DV)
 tab <- summarize(groups, obs$bin, probs)
 p <- plot_time(tab, centres, "Plasma concentrations and urinary recovery over time", "Observed value", raw) +
