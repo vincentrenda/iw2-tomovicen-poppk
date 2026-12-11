@@ -47,7 +47,7 @@ The models that were run (`dofv_models.zip`) and the result files of this folder
 - Same picture with the 488 successful minimizations only (median 23.8, 21.9 % above 35.2). The 12 samples with rounding errors have dOFV between 14.8 and 38.7.
 - The largest dOFV are found in samples where CLNR at AS 3, or the IIV on FPE, differ most from run30 (Spearman rho 0.40 and 0.35 between dOFV and the distance to the run30 estimate); 13 of the 19 samples with omega2(FPE) < 1e-4 and 11 of the 17 samples with a V-CLM correlation > 0.99 are above 35.2.
 
-Interpretation: see the bootstrap summary (Stan).
+Interpretation: see `results/bootstrap/bootstrap_run30_combined/parameter_interpretation_run30.docx` (Stan).
 
 ## Files
 - `dofv_results.csv`: one line per model (dofv number, bootstrap set and sample, bootstrap minimization status, OFV on the original data, dOFV).
