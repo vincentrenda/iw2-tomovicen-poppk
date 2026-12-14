@@ -96,3 +96,8 @@ Claude outputs/
 
 # dOFV evaluation runs (501 models, outputs summarised in results/bootstrap/dofv_run30/)
 runs/dofv_run30*/
+
+# ---------------------------------------------------------------------
+# Course data: kept on our computers, not shared in the public repository
+# ---------------------------------------------------------------------
+data/

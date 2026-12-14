@@ -4,7 +4,7 @@ Integrative Work 2 – UCLouvain / KU Leuven Advanced Master in Pharmacometrics,
 
 Population PK analysis of tomovicen (oral prodrug) and its active metabolite in women with HR+ breast cancer (Phase 2, 1 mg PO once daily for ~100 days, 80 patients), followed by covariate analysis, model evaluation, exposure–response on tumour size and a Phase 3 dosing discussion.
 
-> **Private repository** – contains course data. Do not make it public and do not share the data outside the group.
+> **Public repository** – the course datasets (`data/`) are not included and must not be shared outside the group.
 
 ---
 
