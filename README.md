@@ -33,7 +33,6 @@ iw2-tomovicen-poppk/
 │   ├── ...
 │   └── run30_2 ... run36_2  <- exposure–response runs (tumour size), tables sdtabXX_2, patabXX_2
 │
-├── data/                <- NONMEM datasets (PK and exposure–response) + data dictionary
 ├── scripts/             <- R / Quarto scripts, one subfolder per task
 │   ├── eda/
 │   ├── gof/
@@ -62,16 +61,6 @@ All runs are in the same folder, as Pirana expects: the files of one run are rec
 | `raw_results_runXX.csv` | PsN summary of the run (OFV, estimates, SE, shrinkage) |
 
 > **Note on `$DATA`:** the `.mod` files use `$DATA ../data/IW2_NONMEM.csv`, so they run directly from `runs/` (or `latest/`).
-
-### Data (`data/`)
-
-| File | Content |
-|---|---|
-| `IW2_Dataset_001_2627.txt` | Original dataset as provided for the course |
-| `IW2_Dataset_clean.csv` | Cleaned original dataset (input of the preparation script) |
-| `IW2_NONMEM.csv` | NONMEM-ready dataset, created by `scripts/data_preparation/prepare_nonmem_dataset.R` |
-| `IW2_NONMEM_data_dictionary.pdf` | Description of every column and code (CMT, FLAG, EVID, ETHN...) |
-| `IW2_ER_run30.csv` | Exposure–response dataset (`$PRED`, 2 records per patient: tumour size in mm at 0 and 2400 h) with the individual steady-state average concentrations of the metabolite (`CAVGM`) and of the parent (`CAVGP`) computed from the individual parameters of run30 (`patab30`), and the covariates (CYP, ETHN, BW, AGE, EGFR). Created by `scripts/exposure_response/er_data_prep.R` |
 
 The big PsN working folders (`modelfit_dir`, `vpc_dir`, `scm_dir`, `bootstrap_dir`...) are **not** uploaded (see `.gitignore`). Copy only the useful outputs (plots, `results.csv`) into `runs/` (named with the run number) or into `results/`.
 
@@ -219,16 +208,6 @@ Files: dataset and exploratory plots from `scripts/exposure_response/er_data_pre
 | Tumour-size model | Size in mm, baseline estimated with IIV (B1), proportional change at day 100 | Course 5.1 and 5.3; baseline not related to the change in the data |
 | Residual error of the exposure–response model | One error per visit, baseline error fixed to CV 1 % | run31_2: CWRES more spread at day 100; run34_2 and run35_2: baseline error at its boundary (0); run36_2: −31.05 vs run31_2 with the same number of estimated parameters, covariance step successful |
 | Covariates in the exposure–response model | None besides the metabolite Cavg | No residual trend of the CWRES with activity score, ethnicity, age, body weight or eGFR (run31_2 and run36_2 GOF) |
-
----
-
-## Next steps
-
-Planned model development (one change per run, see the run log above):
-
-1. **Checks of the final model (run30)**: final GOF plots by Stan with `scripts/gof/gof_final.R` (`figures/run30/`; they replace the `gof.R` version for run30, the other runs keep their `gof.R` plots; interpretation in `scripts/gof/README_GOF_final.md`). Parent and metabolite well described (CWRES and NPDE without trend; the 40 parent BLQ values are included in the residuals, as run30 uses the all data method. They lie slightly below the population predictions, mean CWRES −0.44, but are well fitted individually). The urine residual error (proportional, fixed at CV 20 %) fits poorly: |IWRES| decreases with the amount, a combined error might fit better; to be discussed as a limitation, since changing the model now would require a new bootstrap. The urine over-prediction in AS 3 patients (median DV/IPRED 0.73, n = 12) is to be discussed in the report. Removal of the IIV on FPE re-tested and rejected (run32). Optionally re-test eGFR on CLR and body weight on CLM on run30 (the SCM was run before the 5 CLNR categories). `gof.R` reads the ETA names from `patab` and needs no change when the ETA numbering changes (only `etacov2.R` has ETA labels to set).
-2. **Evaluation**: VPC/pcVPC (Tom), bootstrap (500 samples done: boot1, 200 samples, and boot2, 300 samples, plus the dOFV evaluation, see the run log; combined summary and plots in `results/bootstrap/bootstrap_run30_combined/`; interpretation by Stan in `parameter_interpretation_run30.docx`: structural parameters, CYP2D6 effect on FPE, IIV of V, CLM and CLR and residual errors well supported; CLNR moderately supported, AS 0.5–1.5 not distinguishable; CLNR AS 3 asymmetric, bootstrap CI to be reported; IIV on FPE not demonstrated; dOFV: bootstrap uncertainty conservative for CLNR AS 3 and the IIV on FPE), comparison with Phase 1 (IW1). Peer-review version of the report (summary of the whole analysis): `report/IW2_tomovicen_peer_review.docx` and `.pdf`.
-3. **Exposure–response**: model done (run36_2, see the exposure–response run log). Remaining: Spearman correlations of `er_data_prep.R`; optional PPP&D check of the sequential approach; slight over-prediction of the response in AS 0.5 (−8.5 % vs −6.6 % observed) and AS 3, under-prediction in AS 2 (to discuss). Then Phase 3 dosing discussion (linear relationship without plateau in the observed range; AS 0.5 patients have the lowest exposure and response) and report.
 
 ---
 
